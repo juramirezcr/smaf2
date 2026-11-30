@@ -38,6 +38,7 @@ const COLUMNS: [SortKey, string][] = [
 export default function SipAddresses({ window: minutes, search, addresses, blocks, blocklistSeconds, autoBlock }: Props) {
     const timeZone = useTimezone();
     const errors = usePage().props.errors as Record<string, string>;
+    const readOnly = usePage().props.auth.user.readOnly;
     const [ip, setIp] = useState(search);
     const [country, setCountry] = useState('');
     const [kind, setKind] = useState('');
@@ -75,7 +76,7 @@ export default function SipAddresses({ window: minutes, search, addresses, block
                     {autoBlock.failures > 0 && (
                         <p className="text-sm text-gray-500 dark:text-gray-400">
                             Bloqueo automático: {autoBlock.failures} solicitudes sin autorización en {autoBlock.minutes} min bloquean la IP por {autoBlock.hours} h ({autoBlock.repeatHours / 24} días si
-                            reincide y permanente a la tercera), solo si no es de un cliente, un vendor, no tiene autorizaciones correctas ni intenta cuentas que existen. Las IP válidas con tráfico anómalo se bloquean a mano.
+                            reincide y permanente a la tercera), solo si no es de un cliente, un vendor ni tiene autorizaciones correctas. Cada bloqueo se avisa por Telegram. Las IP válidas con tráfico anómalo se bloquean a mano.
                         </p>
                     )}
                     {errors.ip && <p className="text-sm text-red-600 dark:text-red-400">{errors.ip}</p>}
@@ -196,6 +197,15 @@ export default function SipAddresses({ window: minutes, search, addresses, block
                                     <span className="text-gray-500 dark:text-gray-400">
                                         {block.by} · {block.reason} · {block.expiresAt ? `vence ${formatDateTime(block.expiresAt, timeZone, { dateStyle: 'short', timeStyle: 'short' })}` : 'permanente'}
                                     </span>
+                                    {!readOnly && (
+                                        <button
+                                            type="button"
+                                            onClick={() => window.confirm(`¿Desbloquear ${block.ip}?`) && router.delete(route('sip-traces.ips.release', block.ip), { preserveScroll: true })}
+                                            className="rounded border border-gray-300 px-3 py-1 text-xs text-gray-700 hover:bg-gray-50 dark:border-gray-600 dark:text-gray-200 dark:hover:bg-gray-700"
+                                        >
+                                            Desbloquear
+                                        </button>
+                                    )}
                                 </li>
                             ))}
                             {blocks.length === 0 && <li className="py-2 text-gray-500 dark:text-gray-400">Ninguno.</li>}

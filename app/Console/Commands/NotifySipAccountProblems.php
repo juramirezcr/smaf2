@@ -50,14 +50,22 @@ class NotifySipAccountProblems extends Command
             }
 
             $address = $addresses->find($ip, $minutes);
-            $blocked = SipIpBlock::query()->active()->where('ip', $ip)->exists();
+
+            // Las desconocidas se bloquean solas y se avisan al bloquearse.
+            if ($address['kind'] === 'unknown' && (int) config('smaf.siplog.auto_block_failures') > 0) {
+                continue;
+            }
+
+            if (SipIpBlock::query()->active()->where('ip', $ip)->exists()) {
+                continue;
+            }
 
             $items[$ip] = implode("\n", [
                 'Cliente: <b>'.e(implode(', ', array_unique(array_filter(array_column($accounts, 'customer')))) ?: '—').'</b>',
                 'Cuentas: '.e(implode(', ', array_column($accounts, 'account'))),
                 'IP: '.e($ip).' ('.e($countries->lookup($ip) ?? 'sin país').')',
                 "Sin autorización: {$address['unauthorized']} en {$minutes} min",
-                'Estado: '.($blocked ? 'bloqueada' : ($address['kind'] === 'unknown' ? 'IP desconocida, sin bloquear' : 'IP con registros válidos, sin bloquear')),
+                'Estado: IP válida, sin bloquear',
             ]);
         }
 

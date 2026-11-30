@@ -189,29 +189,51 @@ class SipAddressTest extends TestCase
             ->where('incidents.countries.0.rejected', 2));
     }
 
-    public function test_addresses_trying_existing_accounts_are_left_for_a_person_and_notified(): void
+    private function telegramReady(): void
     {
-        config(['smaf.siplog.auto_block_failures' => 1, 'smaf.siplog.notify_failures' => 1]);
-        $client = Client::factory()->create();
-        PortaoneCustomer::query()->create(['client_id' => $client->id, 'i_customer' => 8, 'name' => 'Cliente <Demo>']);
-        PortaoneAccount::query()->create(['client_id' => $client->id, 'i_account' => 2, 'i_customer' => 8, 'account_id' => '101']);
         NotificationSetting::current()->update(['telegram_bot_token' => 'bot', 'admin_telegram_chat_id' => '1']);
         Http::fake(['api.telegram.org/*' => Http::response(['ok' => true])]);
+    }
+
+    private function existingAccount(string $account, string $customer): void
+    {
+        $client = Client::factory()->create();
+        PortaoneCustomer::query()->create(['client_id' => $client->id, 'i_customer' => 8, 'name' => $customer]);
+        PortaoneAccount::query()->create(['client_id' => $client->id, 'i_account' => 2, 'i_customer' => 8, 'account_id' => $account]);
+    }
+
+    public function test_bad_credentials_on_an_existing_account_are_blocked_and_notified(): void
+    {
+        config(['smaf.siplog.auto_block_failures' => 1, 'smaf.siplog.notify_failures' => 1]);
+        $this->existingAccount('101', 'Cliente <Demo>');
+        $this->telegramReady();
 
         $this->artisan('smaf:auto-block-sip')->assertSuccessful();
-        $this->artisan('smaf:notify-sip-account-problems')->assertSuccessful();
+        $this->artisan('smaf:auto-block-sip')->assertSuccessful();
         $this->artisan('smaf:notify-sip-account-problems')->assertSuccessful();
 
-        $this->assertSame(0, SipIpBlock::where('ip', self::ATTACKER)->count());
-        $row = $this->addresses()[self::ATTACKER];
-        $this->assertSame(['Cliente <Demo>'], $row['targeted']);
-        $this->assertTrue($row['canBlock']);
-
+        $this->assertSame(1, SipIpBlock::where('ip', self::ATTACKER)->count());
         // Un solo aviso, con el nombre escapado para el HTML de Telegram.
         Http::assertSentCount(1);
-        Http::assertSent(fn ($request) => str_contains($request['text'], 'Cliente &lt;Demo&gt;')
-            && str_contains($request['text'], 'Cuentas: 101')
-            && str_contains($request['text'], self::ATTACKER));
+        Http::assertSent(fn ($request) => str_contains($request['text'], 'Cliente &lt;Demo&gt;') && str_contains($request['text'], self::ATTACKER));
+
+        $this->actingAs($this->admin())->get('/sip-traces/ips')
+            ->assertInertia(fn (AssertableInertia $page) => $page->where('sipAutoBlocks', 1));
+    }
+
+    public function test_valid_addresses_failing_on_existing_accounts_are_only_notified(): void
+    {
+        config(['smaf.siplog.auto_block_failures' => 1, 'smaf.siplog.notify_failures' => 1]);
+        $this->existingAccount('50600000001', 'Cliente Registrado');
+        $this->telegramReady();
+        DB::table('sip_ip_stats')->where('ip', self::CUSTOMER)->update(['unauthorized' => 3]);
+
+        $this->artisan('smaf:notify-sip-account-problems')->assertSuccessful();
+        $this->artisan('smaf:notify-sip-account-problems')->assertSuccessful();
+
+        $this->assertSame(0, SipIpBlock::where('ip', self::CUSTOMER)->count());
+        Http::assertSentCount(1);
+        Http::assertSent(fn ($request) => str_contains($request['text'], 'Cuentas: 50600000001') && str_contains($request['text'], 'sin bloquear'));
     }
 
     public function test_repeat_offenders_get_a_week_and_then_a_permanent_block(): void

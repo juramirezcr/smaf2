@@ -2,6 +2,7 @@
 
 namespace App\Http\Middleware;
 
+use App\Models\SipIpBlock;
 use App\Support\Timezones;
 use Illuminate\Http\Request;
 use Inertia\Middleware;
@@ -52,6 +53,10 @@ class HandleInertiaRequests extends Middleware
                 ] : null,
             ],
             'timezoneOptions' => $user ? Timezones::options() : [],
+            // Bloqueos automáticos de las últimas 24 horas, para avisar en el menú.
+            'sipAutoBlocks' => fn () => $user?->isSystemAdmin()
+                ? SipIpBlock::query()->active()->whereNull('user_id')->where('created_at', '>=', now()->subDay())->count()
+                : 0,
         ];
     }
 }

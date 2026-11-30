@@ -101,9 +101,10 @@ Aplicar el cambio recrea el contenedor `db`, con unos segundos de interrupción.
   permanente. Los bloqueos deshechos a mano no cuentan.
 - Las IP de las conexiones de vendors de PortaOne (`smaf:sync-sip-vendor-ips`, cada hora) nunca se
   bloquean.
-- Tampoco se bloquean solas las IP que intentan cuentas que existen en PortaOne (posible clave mal
-  configurada); se avisa por Telegram al chat de administración (`SMAF_SIPLOG_NOTIFY_FAILURES`, como
-  mucho un aviso por IP cada 6 horas) y se deciden a mano.
+- Se bloquean también las IP desconocidas que intentan cuentas existentes con credenciales malas.
+- Cada bloqueo automático se avisa por Telegram al chat de administración y suma al contador del menú
+  **Trazas SIP** (últimas 24 horas). Las IP válidas (con autorizaciones correctas) que fallan contra
+  cuentas existentes no se bloquean: se avisan (`SMAF_SIPLOG_NOTIFY_FAILURES`, como mucho cada 6 horas).
 - A mano se puede bloquear cualquier IP ajena con rechazos, incluida la de un cliente (posible
   intrusión); la pantalla pide confirmarlo.
 - Los bloqueos solo se aplican si el PortaSIP ejecuta `scripts/portasip-blocklist.py` como root con
