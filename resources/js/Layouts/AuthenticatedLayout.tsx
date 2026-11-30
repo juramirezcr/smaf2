@@ -40,6 +40,7 @@ export default function Authenticated({
     children,
 }: PropsWithChildren<{ header?: ReactNode }>) {
     const user = usePage().props.auth.user;
+    const sipAutoBlocks = (usePage().props as { sipAutoBlocks?: number }).sipAutoBlocks ?? 0;
     const [mobileOpen, setMobileOpen] = useState<boolean>(false);
     const { collapsed, toggleCollapsed } = useSidebarCollapsed();
     const configRef = useRef<HTMLDivElement>(null);
@@ -132,6 +133,14 @@ export default function Authenticated({
                         >
                             <Icon path={ICONS[item.icon]} large={isCollapsed} />
                             {!isCollapsed && item.name}
+                            {item.name === 'Trazas SIP' && sipAutoBlocks > 0 && (
+                                <span
+                                    className="ml-auto rounded-full bg-red-600 px-2 text-xs font-semibold text-white"
+                                    title={`${sipAutoBlocks} IP bloqueadas automáticamente en las últimas 24 h`}
+                                >
+                                    {sipAutoBlocks}
+                                </span>
+                            )}
                         </Link>
                     ))}
 
