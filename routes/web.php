@@ -23,6 +23,7 @@ use App\Http\Controllers\PortaoneAccountController;
 use App\Http\Controllers\PrefixRuleController;
 use App\Http\Controllers\ProcessRunController;
 use App\Http\Controllers\ProfileController;
+use App\Http\Controllers\SipTraceController;
 use Illuminate\Support\Facades\Route;
 
 Route::redirect('/', '/login');
@@ -78,6 +79,12 @@ Route::middleware('auth')->group(function () {
         Route::get('/queue', [QueueMonitorController::class, 'index'])->name('queue.index');
         Route::post('/queue/failed/{uuid}/retry', [QueueMonitorController::class, 'retryFailed'])->name('queue.failed.retry');
         Route::delete('/queue/failed/{uuid}', [QueueMonitorController::class, 'forgetFailed'])->name('queue.failed.forget');
+    });
+    // Las trazas SIP traen llamadas de todos los clientes: solo administradores de plataforma.
+    Route::middleware('system-admin')->prefix('sip-traces')->name('sip-traces.')->group(function () {
+        Route::get('/', [SipTraceController::class, 'index'])->name('index');
+        Route::post('/', [SipTraceController::class, 'store'])->name('store')->middleware('not-read-only');
+        Route::get('/{call}', [SipTraceController::class, 'show'])->name('show');
     });
     Route::get('/imports', [ImportBatchController::class, 'index'])->name('imports.index');
     Route::post('/imports', [ImportBatchController::class, 'store'])->name('imports.store')->middleware('not-read-only');

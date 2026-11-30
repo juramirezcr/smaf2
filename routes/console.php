@@ -95,3 +95,8 @@ Schedule::command('smaf:prune-old-data --days=7')
     ->dailyAt('04:00')
     ->name('prune-old-data')
     ->withoutOverlapping();
+
+Schedule::command('smaf:prune-sip-logs')
+    ->hourly()
+    ->name('prune-sip-logs')
+    ->withoutOverlapping();

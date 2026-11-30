@@ -1,0 +1,48 @@
+27 Nov 20:02:03.100/aaaa-1111@192.0.2.10/b2bua: RECEIVED message from 192.0.2.10:5060:
+INVITE sip:50661110000@198.51.100.1 SIP/2.0
+Via: SIP/2.0/UDP 192.0.2.10:5060;branch=z9hG4bK1
+From: <sip:+50640000000@192.0.2.10>;tag=a1
+To: <sip:50661110000@198.51.100.1>
+Call-ID: aaaa-1111@192.0.2.10
+CSeq: 1 INVITE
+Proxy-Authorization: Digest username="demo", response="deadbeef"
+h323-conf-id: 11111111 22222222 33333333 44444444
+Content-Type: application/sdp
+Content-Length: 66
+
+v=0
+c=IN IP4 192.0.2.10
+m=audio 40000 RTP/AVP 8
+a=ptime:20
+
+27 Nov 20:02:03.150/aaaa-1111@192.0.2.10/b2bua: SENDING message to 192.0.2.10:5060:
+SIP/2.0 100 Trying
+From: <sip:+50640000000@192.0.2.10>;tag=a1
+To: <sip:50661110000@198.51.100.1>
+Call-ID: aaaa-1111@192.0.2.10
+CSeq: 1 INVITE
+Content-Length: 0
+
+27 Nov 20:02:03.200/aaaa-1111@192.0.2.10/b2bua: SENDING message to 203.0.113.5:5060:
+INVITE sip:61110000@203.0.113.5 SIP/2.0
+From: <sip:+50640000000@198.51.100.1>;tag=b1
+To: <sip:61110000@203.0.113.5>
+Call-ID: aaaa-1111@192.0.2.10-b2b_1
+CSeq: 200 INVITE
+Content-Length: 0
+
+27 Nov 20:02:04.879/aaaa-1111@192.0.2.10/b2bua: RECEIVED message from 203.0.113.5:5060:
+SIP/2.0 486 Busy Here
+From: <sip:+50640000000@198.51.100.1>;tag=b1
+To: <sip:61110000@203.0.113.5>;tag=c1
+Call-ID: aaaa-1111@192.0.2.10-b2b_1
+CSeq: 200 INVITE
+Content-Length: 0
+
+27 Nov 20:02:04.900/GLOBAL/b2bua: some unrelated log line
+27 Nov 20:02:05.000/keepalive/b2bua: RECEIVED message from 192.0.2.10:5060:
+OPTIONS sip:198.51.100.1 SIP/2.0
+Call-ID: keepalive@192.0.2.10
+CSeq: 1 OPTIONS
+Content-Length: 0
+

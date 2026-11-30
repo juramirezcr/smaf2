@@ -76,6 +76,42 @@ No modifica `.env` ni los volúmenes de MySQL, Redis o almacenamiento. Si el ent
 del repositorio tiene revisores obligatorios configurados en GitHub, el despliegue queda en pausa
 hasta su aprobación antes de tocar la VM.
 
+## Trazas SIP
+
+La sección **Trazas SIP** (solo administradores de plataforma) busca llamadas y dibuja su diagrama
+a partir de la señalización del PortaSIP (`/porta_var/psmsc/log/signaling-<IP>.log`). Los archivos
+`.log_parser` de porta-billing-web **no** sirven: son logs de tareas internas de PortaBilling.
+
+SMAF guarda los lotes comprimidos y en la base solo indexa las llamadas; los mensajes se leen del
+archivo al abrir la traza. Todo se borra a las 24 horas (`SMAF_SIPLOG_RETENTION_HOURS`) y se dejan
+de recibir lotes (HTTP 507) si quedan menos de `SMAF_SIPLOG_MIN_FREE_GB` GB libres.
+
+El volumen puede ser de varios GB comprimidos por día: mídalo antes con `--stats` (ver abajo),
+reserve disco para eso más el índice y vigile la cola `siplogs` (servicio `queue-siplogs`) los
+primeros días.
+
+### En SMAF
+
+1. En `.env`, defina `SMAF_SIPLOG_TOKEN` (por ejemplo, con `openssl rand -hex 32`).
+2. Despliegue y compruebe que el servicio `queue-siplogs` está arriba.
+3. El Nginx externo que termina TLS debe permitir `client_max_body_size 210m;` en `location /smaf2/`.
+
+### En el PortaSIP
+
+`scripts/portasip-siplog-shipper.py` funciona con el Python 3.4 del servidor, sin dependencias y
+con un usuario sin privilegios. Solo lee los logs, oculta las cabeceras `Authorization` antes de
+enviar y empieza desde el final (no envía el histórico). Medir sin enviar nada:
+
+```bash
+python3 portasip-siplog-shipper.py --stats 20
+```
+
+Para el envío, guarde el token en `~/.smaf-token` (permisos `600`) y añada al crontab del usuario:
+
+```cron
+* * * * * nice -n 19 python3 $HOME/portasip-siplog-shipper.py --url https://rhitcr.com/smaf2 --token-file $HOME/.smaf-token
+```
+
 ## Migración limitada de prefijos
 
 `smaf:import-legacy-prefixes` lee un volcado MySQL **en streaming** y sólo interpreta los
