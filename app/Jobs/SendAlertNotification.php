@@ -18,9 +18,7 @@ class SendAlertNotification implements ShouldQueue
 {
     use Queueable;
 
-    public function __construct(public readonly int $monitoringRuleEventId)
-    {
-    }
+    public function __construct(public readonly int $monitoringRuleEventId) {}
 
     public function handle(TelegramNotifier $telegram): void
     {

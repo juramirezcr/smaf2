@@ -5,7 +5,6 @@ namespace App\Console\Commands;
 use App\Models\Client;
 use App\Models\MonitoringRule;
 use Illuminate\Console\Command;
-use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 
 class CollapseGlobalPrefixRules extends Command

@@ -24,8 +24,7 @@ class ApplyAccountBlock implements ShouldQueue
     public function __construct(
         public readonly int $monitoringRuleEventId,
         public readonly bool $block = true,
-    ) {
-    }
+    ) {}
 
     public function backoff(): array
     {

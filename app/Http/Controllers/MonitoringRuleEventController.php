@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Jobs\ApplyAccountBlock;
 use App\Models\Client;
 use App\Models\MonitoringRuleEvent;
 use Illuminate\Http\RedirectResponse;
@@ -116,7 +117,7 @@ class MonitoringRuleEventController extends Controller
 
         // "cleared" = falsa alarma: se desbloquea la cuenta en PortaOne.
         if ($validated['decision'] === 'cleared' && in_array($alert->block_status, ['blocked', 'unblock_failed'], true)) {
-            \App\Jobs\ApplyAccountBlock::dispatch($alert->id, false)->onQueue('notifications');
+            ApplyAccountBlock::dispatch($alert->id, false)->onQueue('notifications');
         }
 
         return back()->with('success', 'La alerta fue revisada.');

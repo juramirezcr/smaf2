@@ -7,9 +7,7 @@ use Illuminate\Support\Facades\Cache;
 
 class AdminAlertNotifier
 {
-    public function __construct(private readonly TelegramNotifier $telegram)
-    {
-    }
+    public function __construct(private readonly TelegramNotifier $telegram) {}
 
     /**
      * Envía una notificación de administración (fallas de PortaOne, jobs, etc.)

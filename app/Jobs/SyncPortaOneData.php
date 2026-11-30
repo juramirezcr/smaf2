@@ -22,9 +22,7 @@ class SyncPortaOneData implements ShouldQueue
      */
     private array $closedCustomerIds = [];
 
-    public function __construct(public readonly int $clientId)
-    {
-    }
+    public function __construct(public readonly int $clientId) {}
 
     public function handle(): void
     {
@@ -213,5 +211,4 @@ class SyncPortaOneData implements ShouldQueue
         $context[$section] = $merge ? [...($context[$section] ?? []), ...$values] : $values;
         $run->update(['context' => $context]);
     }
-
 }

@@ -14,7 +14,7 @@ use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Queue\Queueable;
 use Throwable;
 
-class SyncPortaOneCalls implements ShouldQueue, ShouldBeUnique
+class SyncPortaOneCalls implements ShouldBeUnique, ShouldQueue
 {
     use Queueable;
 

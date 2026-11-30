@@ -1,5 +1,6 @@
 <?php
 
+use App\Http\Controllers\AccountReportController;
 use App\Http\Controllers\Admin\ClientController;
 use App\Http\Controllers\Admin\EmailSettingController;
 use App\Http\Controllers\Admin\NotificationTestController;
@@ -10,7 +11,6 @@ use App\Http\Controllers\Admin\QueueMonitorController;
 use App\Http\Controllers\Admin\ReleaseController;
 use App\Http\Controllers\Admin\SystemStatusController;
 use App\Http\Controllers\Admin\TelegramSettingController;
-use App\Http\Controllers\AccountReportController;
 use App\Http\Controllers\CallRecordController;
 use App\Http\Controllers\ClientUserController;
 use App\Http\Controllers\DashboardController;

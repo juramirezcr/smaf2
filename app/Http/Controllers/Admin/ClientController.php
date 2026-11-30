@@ -4,9 +4,9 @@ namespace App\Http\Controllers\Admin;
 
 use App\Http\Controllers\Controller;
 use App\Jobs\SyncPortaOneCalls;
-use App\Models\PortaoneAccount;
 use App\Jobs\SyncPortaOneData;
 use App\Models\Client;
+use App\Models\PortaoneAccount;
 use App\Models\ProcessRun;
 use App\Models\User;
 use App\Services\PortaOneClient;
@@ -40,12 +40,12 @@ class ClientController extends Controller
 
         return Inertia::render('Admin/Clients', [
             'clients' => Client::withCount([
-                    'users',
-                    'portaoneProducts as products_count',
-                    'portaoneCustomers as customers_count' => fn ($query) => $query->whereNull('archived_at'),
-                    'portaoneAccounts as accounts_count' => fn ($query) => $query->whereNull('archived_at'),
-                    'callRecords as calls_count',
-                ])
+                'users',
+                'portaoneProducts as products_count',
+                'portaoneCustomers as customers_count' => fn ($query) => $query->whereNull('archived_at'),
+                'portaoneAccounts as accounts_count' => fn ($query) => $query->whereNull('archived_at'),
+                'callRecords as calls_count',
+            ])
                 ->with(['users' => fn ($query) => $query->orderBy('name')->select('id', 'client_id', 'name', 'username', 'email', 'role')])
                 ->latest()
                 ->get()

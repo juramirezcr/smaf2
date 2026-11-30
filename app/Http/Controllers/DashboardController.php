@@ -10,6 +10,7 @@ use App\Models\MonitoringRuleEvent;
 use App\Models\PortaoneActiveSession;
 use App\Support\DashboardWidgets;
 use Illuminate\Http\Request;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use Inertia\Inertia;
 use Inertia\Response;
@@ -33,7 +34,7 @@ class DashboardController extends Controller
 
         $baseQuery = CallRecord::query()->where('connected_at', '>=', $since);
 
-        if (!$isAdmin) {
+        if (! $isAdmin) {
             $baseQuery->where('client_id', $clientId);
         }
 
@@ -45,7 +46,7 @@ class DashboardController extends Controller
         $prefixRuleLookup = $this->prefixRuleLookup($isAdmin, $clientId);
 
         $alertCounts = MonitoringRuleEvent::query()
-            ->when(!$isAdmin, fn ($q) => $q->where('client_id', $clientId))
+            ->when(! $isAdmin, fn ($q) => $q->where('client_id', $clientId))
             ->where('occurred_at', '>=', now()->subDay())
             ->select('action')
             ->selectRaw('count(*) as total')
@@ -99,7 +100,7 @@ class DashboardController extends Controller
                 // minuto), no llamadas completadas del período: esas van en trafficSeries.
                 'activeCalls' => PortaoneActiveSession::query()
                     ->active()
-                    ->when(!$isAdmin, fn ($q) => $q->where('client_id', $clientId))
+                    ->when(! $isAdmin, fn ($q) => $q->where('client_id', $clientId))
                     ->count(),
                 'accountsInReview' => $this->accountsInReviewCount($isAdmin, $clientId),
                 'prefixesMonitored' => (clone $baseQuery)->whereNotNull('prefix')->distinct('prefix')->count('prefix'),
@@ -142,7 +143,7 @@ class DashboardController extends Controller
             'heatmap' => $this->weeklyHeatmap($isAdmin, $clientId, $user->effectiveTimezone()),
             'queueSummary' => $isAdmin ? $this->queueSummary() : null,
             'alertsRecent' => MonitoringRuleEvent::query()
-                ->when(!$isAdmin, fn ($q) => $q->where('client_id', $clientId))
+                ->when(! $isAdmin, fn ($q) => $q->where('client_id', $clientId))
                 ->where('occurred_at', '>=', $since)
                 ->with(['rule:id,match_value,description', 'reviewer:id,name'])
                 ->latest('occurred_at')
@@ -151,7 +152,7 @@ class DashboardController extends Controller
                 ->map(fn (MonitoringRuleEvent $event) => $this->alertEventData($event, $isAdmin, $clientNames, $user)),
             'notificationsRecent' => AlertNotification::query()
                 ->where('sent_at', '>=', $since)
-                ->whereHas('event', fn ($q) => $q->when(!$isAdmin, fn ($q2) => $q2->where('client_id', $clientId)))
+                ->whereHas('event', fn ($q) => $q->when(! $isAdmin, fn ($q2) => $q2->where('client_id', $clientId)))
                 ->with(['event.rule:id,match_value,description', 'event.reviewer:id,name'])
                 ->latest('sent_at')
                 ->limit(8)
@@ -200,7 +201,7 @@ class DashboardController extends Controller
     /**
      * @return array<int, array<string, mixed>>
      */
-    private function trafficSeries($rows, \Illuminate\Support\Carbon $since, int $bucketUnitSeconds, int $bucketCount): array
+    private function trafficSeries($rows, Carbon $since, int $bucketUnitSeconds, int $bucketCount): array
     {
         $byBucket = $rows->keyBy(fn ($row) => (int) $row->bucket);
         $series = [];
@@ -230,10 +231,10 @@ class DashboardController extends Controller
      *
      * @return array<int, array<string, mixed>>
      */
-    private function activeCallsSeries(bool $isAdmin, ?int $clientId, \Illuminate\Support\Carbon $since, int $bucketUnitSeconds, int $bucketCount): array
+    private function activeCallsSeries(bool $isAdmin, ?int $clientId, Carbon $since, int $bucketUnitSeconds, int $bucketCount): array
     {
         $sessions = PortaoneActiveSession::query()
-            ->when(!$isAdmin, fn ($q) => $q->where('client_id', $clientId))
+            ->when(! $isAdmin, fn ($q) => $q->where('client_id', $clientId))
             ->whereNotNull('connect_time')
             ->where('connect_time', '<=', now())
             ->where(fn ($q) => $q->whereNull('ended_at')->orWhere('ended_at', '>=', $since))
@@ -269,7 +270,7 @@ class DashboardController extends Controller
     private function weeklyHeatmap(bool $isAdmin, ?int $clientId, string $timezone): array
     {
         $rows = CallRecord::query()
-            ->when(!$isAdmin, fn ($q) => $q->where('client_id', $clientId))
+            ->when(! $isAdmin, fn ($q) => $q->where('client_id', $clientId))
             ->where('connected_at', '>=', now()->subDays(7))
             ->selectRaw('DAYOFWEEK(connected_at) as dow, HOUR(connected_at) as hr')
             ->selectRaw('count(*) as calls')
@@ -350,7 +351,7 @@ class DashboardController extends Controller
     private function accountsInReviewCount(bool $isAdmin, ?int $clientId): int
     {
         $events = MonitoringRuleEvent::query()
-            ->when(!$isAdmin, fn ($q) => $q->where('client_id', $clientId))
+            ->when(! $isAdmin, fn ($q) => $q->where('client_id', $clientId))
             ->where('action', 'block')
             ->where('review_status', 'pending')
             ->get(['client_id', 'context']);
@@ -384,7 +385,7 @@ class DashboardController extends Controller
 
         $events = MonitoringRuleEvent::query()
             ->with('rule:id,match_value')
-            ->when(!$isAdmin, fn ($q) => $q->where('client_id', $clientId))
+            ->when(! $isAdmin, fn ($q) => $q->where('client_id', $clientId))
             ->where('occurred_at', '>=', now()->subHour())
             ->get(['id', 'client_id', 'monitoring_rule_id', 'action', 'context']);
 
@@ -435,7 +436,7 @@ class DashboardController extends Controller
             ->where('enabled', true)
             ->where(fn ($query) => $query->whereNull('account')->orWhere('account', ''))
             ->where(fn ($query) => $query->whereNull('customer')->orWhere('customer', ''))
-            ->when(!$isAdmin, fn ($query) => $query->where(fn ($q) => $q->whereNull('client_id')->orWhere('client_id', $clientId)))
+            ->when(! $isAdmin, fn ($query) => $query->where(fn ($q) => $q->whereNull('client_id')->orWhere('client_id', $clientId)))
             ->get(['client_id', 'match_value', 'call_limit', 'action']);
 
         $byClient = [];
@@ -490,7 +491,7 @@ class DashboardController extends Controller
     }
 
     /**
-     * @return array{0: \Illuminate\Support\Carbon, 1: int, 2: int}
+     * @return array{0: Carbon, 1: int, 2: int}
      */
     private function periodBuckets(string $period): array
     {
