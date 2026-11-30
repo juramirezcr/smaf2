@@ -12,7 +12,7 @@ use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Queue\Queueable;
 use Throwable;
 
-class PollPortaOneActiveSessions implements ShouldQueue, ShouldBeUnique
+class PollPortaOneActiveSessions implements ShouldBeUnique, ShouldQueue
 {
     use Queueable;
 
@@ -22,9 +22,7 @@ class PollPortaOneActiveSessions implements ShouldQueue, ShouldBeUnique
      */
     public int $uniqueFor = 120;
 
-    public function __construct(public readonly int $clientId)
-    {
-    }
+    public function __construct(public readonly int $clientId) {}
 
     public function uniqueId(): string
     {

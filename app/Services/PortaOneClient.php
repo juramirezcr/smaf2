@@ -27,9 +27,7 @@ class PortaOneClient
     // páginas grandes cuando se sincronizan customers/accounts.
     private const PAGE_SIZE = 100;
 
-    public function __construct(private readonly Client $client)
-    {
-    }
+    public function __construct(private readonly Client $client) {}
 
     /**
      * Inicia sesión con las credenciales del cliente, cuenta los customers y

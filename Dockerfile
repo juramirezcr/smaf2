@@ -26,6 +26,7 @@ RUN apk add --no-cache libxml2-dev \
     && docker-php-ext-install pdo_mysql opcache soap pcntl
 
 COPY . .
+COPY docker/php/uploads.ini /usr/local/etc/php/conf.d/uploads.ini
 COPY --from=dependencies /app/vendor ./vendor
 COPY --from=assets /app/public/build ./public/build
 

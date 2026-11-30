@@ -1,5 +1,6 @@
 <?php
 
+use App\Http\Controllers\SipLogApiController;
 use App\Http\Middleware\EnsureIsSystemAdmin;
 use App\Http\Middleware\EnsureNotReadOnly;
 use App\Http\Middleware\HandleInertiaRequests;
@@ -8,12 +9,17 @@ use Illuminate\Foundation\Configuration\Exceptions;
 use Illuminate\Foundation\Configuration\Middleware;
 use Illuminate\Http\Middleware\AddLinkHeadersForPreloadedAssets;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Route;
 
 return Application::configure(basePath: dirname(__DIR__))
     ->withRouting(
         web: __DIR__.'/../routes/web.php',
         commands: __DIR__.'/../routes/console.php',
         health: '/up',
+        // Sin el grupo "web": el servidor PortaOne se autentica con token, no con sesión ni CSRF.
+        then: function () {
+            Route::post('/api/sip-logs', SipLogApiController::class)->middleware('throttle:120,1');
+        },
     )
     ->withMiddleware(function (Middleware $middleware): void {
         $middleware->web(append: [

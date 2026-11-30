@@ -6,6 +6,7 @@ use App\Jobs\ApplyAccountBlock;
 use App\Models\Client;
 use App\Models\MonitoringRule;
 use App\Models\PortaoneAccount;
+use App\Models\User;
 use App\Services\PortaOneClient;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Mockery;
@@ -25,7 +26,7 @@ class ApplyAccountBlockTest extends TestCase
             'blocked' => 'N',
         ]);
         $rule = MonitoringRule::create([
-            'user_id' => \App\Models\User::factory()->create()->id,
+            'user_id' => User::factory()->create()->id,
             'client_id' => $client->id,
             'scope' => 'prefix',
             'match_value' => '1202',

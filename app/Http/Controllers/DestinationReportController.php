@@ -8,6 +8,7 @@ use App\Models\PortaoneAccount;
 use App\Models\PortaoneCustomer;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\Request;
+use Illuminate\Support\Carbon;
 use Inertia\Inertia;
 use Inertia\Response;
 
@@ -98,7 +99,7 @@ class DestinationReportController extends Controller
         ]);
     }
 
-    private function periodStart(string $period): \Illuminate\Support\Carbon
+    private function periodStart(string $period): Carbon
     {
         return match ($period) {
             '1h' => now()->subHour(),

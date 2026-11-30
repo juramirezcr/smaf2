@@ -100,6 +100,23 @@ services:
     volumes:
       - app-storage:/var/www/html/storage
 
+  # Cola propia para los logs SIP: llega un lote por minuto. Un solo worker, para
+  # que dos lotes con la misma llamada no actualicen su índice a la vez.
+  queue-siplogs:
+    build:
+      context: .
+      target: application
+    command: php artisan queue:work --queue=siplogs --sleep=2 --tries=3 --timeout=900 --max-time=3600
+    env_file: .env
+    depends_on:
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    restart: unless-stopped
+    volumes:
+      - app-storage:/var/www/html/storage
+
   scheduler:
     build:
       context: .
@@ -115,6 +132,9 @@ services:
 
   db:
     image: mysql:8.4
+    # El índice de Trazas SIP se actualiza sin parar y el binlog (30 días por
+    # defecto) llenaría el disco. Se conserva 1 día; no hay réplicas que lo lean.
+    command: --binlog-expire-logs-seconds=86400
     environment:
       MYSQL_DATABASE: ${DB_DATABASE}
       MYSQL_USER: ${DB_USERNAME}

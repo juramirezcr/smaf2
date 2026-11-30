@@ -13,6 +13,7 @@ function Icon({ path, large = false }: { path: string; large?: boolean }) {
 
 const ICONS = {
     dashboard: 'M3.75 13.5l10.5-11.25L14.25 10.5H20.25L9.75 21.75L11.25 13.5H3.75Z',
+    trace: 'M7.5 21L3 16.5m0 0L7.5 12M3 16.5h13.5m0-13.5L21 7.5m0 0L16.5 12M21 7.5H7.5',
     server: 'M5.25 5.25h13.5a1.5 1.5 0 011.5 1.5v3a1.5 1.5 0 01-1.5 1.5H5.25a1.5 1.5 0 01-1.5-1.5v-3a1.5 1.5 0 011.5-1.5zM5.25 12.75h13.5a1.5 1.5 0 011.5 1.5v3a1.5 1.5 0 01-1.5 1.5H5.25a1.5 1.5 0 01-1.5-1.5v-3a1.5 1.5 0 011.5-1.5zM7.5 8.25h.008v.008H7.5V8.25zM7.5 15.75h.008v.008H7.5v-.008z',
     phone: 'M2.25 6.75c0 8.284 6.716 15 15 15h1.5a2.25 2.25 0 002.25-2.25v-1.372a1.5 1.5 0 00-1.077-1.44l-3.796-1.13a1.5 1.5 0 00-1.567.408l-.674.674a13.5 13.5 0 01-6.516-6.516l.674-.674a1.5 1.5 0 00.408-1.567l-1.13-3.796A1.5 1.5 0 006.622 2.25H5.25A2.25 2.25 0 003 4.5v2.25z',
     globe: 'M12 21a9 9 0 100-18 9 9 0 000 18zM3.6 9h16.8M3.6 15h16.8M12 3a13.5 13.5 0 010 18M12 3a13.5 13.5 0 000 18',
@@ -76,6 +77,9 @@ export default function Authenticated({
         { name: 'Cuentas', href: route('accounts.index'), active: route().current('accounts.*'), icon: 'users' },
         { name: 'Customers', href: route('portaone-customers.index'), active: route().current('portaone-customers.*'), icon: 'users' },
         { name: 'Alertas', href: route('alerts.index'), active: route().current('alerts.*'), icon: 'bell' },
+        ...(user.isSystemAdmin
+            ? [{ name: 'Trazas SIP', href: route('sip-traces.index'), active: route().current('sip-traces.*'), icon: 'trace' as const }]
+            : []),
         ...(user.isSystemAdmin
             ? [{ name: 'Salud del servidor', href: route('admin.status.index'), active: route().current('admin.status.*'), icon: 'server' as const }]
             : []),

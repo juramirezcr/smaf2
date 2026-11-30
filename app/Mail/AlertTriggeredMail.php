@@ -16,9 +16,7 @@ class AlertTriggeredMail extends Mailable implements ShouldQueue
     /**
      * @param  array<string, mixed>  $alert
      */
-    public function __construct(public array $alert)
-    {
-    }
+    public function __construct(public array $alert) {}
 
     public function envelope(): Envelope
     {

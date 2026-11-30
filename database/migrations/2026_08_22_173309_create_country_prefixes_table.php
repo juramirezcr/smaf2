@@ -176,7 +176,7 @@ return new class extends Migration
             ['prefix' => '998', 'country_code' => 'UZ', 'country_name' => 'Uzbekistan'],
         ];
 
-        \DB::table('country_prefixes')->insert($prefixes);
+        DB::table('country_prefixes')->insert($prefixes);
     }
 
     /**
