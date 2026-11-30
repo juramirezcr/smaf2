@@ -32,6 +32,11 @@ class SipLogParser
 
     private int $bytesRead = 0;
 
+    /** @var array<string, array{account: string, i_customer: int|null, rank: int}> */
+    private array $accounts = [];
+
+    private const ACCOUNT_MARK = '#smaf-account|';
+
     public function __construct(
         private readonly string $timezone = 'UTC',
         ?DateTimeImmutable $reference = null,
@@ -60,6 +65,37 @@ class SipLogParser
         } finally {
             gzclose($handle);
         }
+    }
+
+    /**
+     * Cuenta de origen por Call-ID, según las líneas que agrega el agente.
+     * Está completa al terminar de recorrer el archivo.
+     *
+     * @return array<string, array{account: string, i_customer: int|null, rank: int}>
+     */
+    public function accounts(): array
+    {
+        return $this->accounts;
+    }
+
+    private function readAccount(string $line): void
+    {
+        [, $callId, $account, $customer, $rank] = array_pad(explode('|', $line), 5, '');
+        $callId = $this->baseCallId($this->clip($callId, 191));
+
+        if ($callId !== '' && $account !== '' && (int) $rank > ($this->accounts[$callId]['rank'] ?? 0)) {
+            $this->accounts[$callId] = [
+                'account' => $this->clip($account, 64),
+                'i_customer' => ctype_digit($customer) ? (int) $customer : null,
+                'rank' => (int) $rank,
+            ];
+        }
+    }
+
+    /** El B2BUA marca el tramo saliente con el sufijo -b2b_N sobre el mismo Call-ID. */
+    private function baseCallId(string $callId): string
+    {
+        return preg_replace('~(?:-b2b_\d+)+$~', '', $callId) ?: $callId;
     }
 
     /** Bytes sin comprimir leídos hasta ahora, para mostrar el avance. */
@@ -99,6 +135,17 @@ class SipLogParser
         $message = null;
 
         foreach ($lines as $line) {
+            if (str_starts_with($line, self::ACCOUNT_MARK)) {
+                if ($message !== null && ($built = $this->build($message)) !== null) {
+                    yield $built;
+                }
+
+                $message = null;
+                $this->readAccount($line);
+
+                continue;
+            }
+
             if ($message !== null) {
                 if ($this->append($message, $line)) {
                     continue;
@@ -262,8 +309,7 @@ class SipLogParser
         }
 
         $legCallId = $this->clip($callId, 191);
-        // El B2BUA marca el tramo saliente con el sufijo -b2b_N sobre el mismo Call-ID.
-        $baseCallId = preg_replace('~(?:-b2b_\d+)+$~', '', $legCallId) ?: $legCallId;
+        $baseCallId = $this->baseCallId($legCallId);
 
         if ($this->only !== null && ! isset($this->only[$baseCallId])) {
             return null;

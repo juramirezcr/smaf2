@@ -40,15 +40,28 @@ class SipLogImporter
             }
         }
 
-        if ($found === 0) {
+        // Cuentas de llamadas sin mensajes en este lote (ya indexadas antes).
+        $pending = [];
+
+        foreach ($parser->accounts() as $callId => $account) {
+            if (isset($calls[$callId])) {
+                $calls[$callId] = [...$calls[$callId], 'account' => $account['account'], 'i_customer' => $account['i_customer'], 'account_rank' => $account['rank']];
+            } else {
+                $pending[$callId] = $account;
+            }
+        }
+
+        if ($found === 0 && $pending === []) {
             throw new RuntimeException('No se encontraron mensajes SIP de llamadas en el archivo. Puede que su formato no esté soportado.');
         }
 
         // Todo o nada: si el trabajo se reintenta, no se cuentan dos veces los mensajes.
-        DB::transaction(function () use ($file, $calls, $found) {
+        DB::transaction(function () use ($file, $calls, $found, $pending) {
             foreach (array_chunk($calls, 500, true) as $chunk) {
                 $this->save($file, $chunk);
             }
+
+            $this->saveLateAccounts($pending);
 
             $file->update([
                 'status' => 'completed',
@@ -57,6 +70,21 @@ class SipLogImporter
                 'failure_reason' => null,
             ]);
         });
+    }
+
+    private function saveLateAccounts(array $accounts): void
+    {
+        foreach (array_chunk($accounts, 500, true) as $chunk) {
+            $existing = SipCall::query()->whereIn('call_id', array_map('strval', array_keys($chunk)))->get(['id', 'call_id', 'account_rank']);
+
+            foreach ($existing as $call) {
+                $account = $chunk[$call->call_id];
+
+                if ($account['rank'] > (int) $call->account_rank) {
+                    $call->update(['account' => $account['account'], 'i_customer' => $account['i_customer'], 'account_rank' => $account['rank']]);
+                }
+            }
+        }
     }
 
     /** El formato gzip guarda el tamaño original en sus últimos 4 bytes. */
@@ -91,6 +119,9 @@ class SipLogImporter
             'final_status' => $isFinal ? $status : null,
             'has_invite' => $message['method'] === 'INVITE' && $status === null,
             'message_count' => 1,
+            'account' => null,
+            'i_customer' => null,
+            'account_rank' => 0,
         ];
 
         $calls[$callId] = isset($calls[$callId]) ? $this->merge($calls[$callId], $new) : $new;
@@ -104,7 +135,13 @@ class SipLogImporter
         $takeParties = $new['has_invite'] && (! $old['has_invite'] || $earlier);
         $takeFinal = $new['final_status'] !== null && ($old['final_status'] === null || $new['final_at'] >= $old['final_at']);
 
+        // La cuenta facturada (rango 2) pesa más que el usuario de la autorización (rango 1).
+        $takeAccount = $new['account_rank'] > $old['account_rank'];
+
         return [
+            'account' => $takeAccount ? $new['account'] : $old['account'],
+            'i_customer' => $takeAccount ? $new['i_customer'] : $old['i_customer'],
+            'account_rank' => max($old['account_rank'], $new['account_rank']),
             'conf_id' => $old['conf_id'] ?? $new['conf_id'],
             'from_user' => $takeParties ? $new['from_user'] : $old['from_user'],
             'to_user' => $takeParties ? $new['to_user'] : $old['to_user'],
@@ -133,6 +170,9 @@ class SipLogImporter
                 'final_status' => $existing->final_status === null ? null : (int) $existing->final_status,
                 'has_invite' => (bool) $existing->has_invite,
                 'message_count' => (int) $existing->message_count,
+                'account' => $existing->account,
+                'i_customer' => $existing->i_customer,
+                'account_rank' => (int) $existing->account_rank,
             ], $calls[$existing->call_id]);
         }
 
@@ -144,7 +184,7 @@ class SipLogImporter
         }
 
         SipCall::query()->upsert($rows, ['call_id'], [
-            'conf_id', 'from_user', 'to_user', 'first_at', 'last_at', 'final_at', 'final_status', 'has_invite', 'message_count', 'updated_at',
+            'conf_id', 'from_user', 'to_user', 'first_at', 'last_at', 'final_at', 'final_status', 'has_invite', 'message_count', 'account', 'i_customer', 'account_rank', 'updated_at',
         ]);
 
         DB::table('sip_call_files')->insertOrIgnore(

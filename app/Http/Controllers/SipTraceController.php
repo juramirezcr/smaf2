@@ -2,13 +2,18 @@
 
 namespace App\Http\Controllers;
 
+use App\Models\PortaoneAccount;
+use App\Models\PortaoneCustomer;
 use App\Models\SipCall;
 use App\Models\SipLogFile;
 use App\Services\Sip\SipLogParser;
 use Carbon\CarbonImmutable;
+use Closure;
 use DateTimeImmutable;
+use Illuminate\Contracts\Pagination\LengthAwarePaginator;
 use Illuminate\Http\Request;
 use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 use Inertia\Inertia;
@@ -29,7 +34,9 @@ class SipTraceController extends Controller
             'status' => ['nullable', 'in:answered,failed,pending'],
             'since' => ['nullable', 'date'],
             'until' => ['nullable', 'date'],
-            'window' => ['nullable', 'in:5,15,60'],
+            'window' => ['nullable', 'in:5,15,60,360,1440'],
+            'account' => ['nullable', 'string', 'max:100'],
+            'code' => ['nullable', 'integer', 'between:100,699'],
         ]);
 
         $timezone = $request->user()->effectiveTimezone();
@@ -37,9 +44,13 @@ class SipTraceController extends Controller
         $utc = fn (string $value) => CarbonImmutable::parse($value, $timezone)->utc()->format('Y-m-d H:i:s.v');
         $window = (int) ($filters['window'] ?? 0);
 
+        $accounts = $this->accountFilter($filters['account'] ?? null);
+
         // Como funciones: el refresco automático pide solo lo que necesita.
         return Inertia::render('SipTraces/Index', [
-            'calls' => fn () => SipCall::query()
+            'calls' => fn () => $this->withNames(SipCall::query()
+                ->when($accounts, $accounts)
+                ->when($filters['code'] ?? null, fn ($q, $v) => $q->where('final_status', $v))
                 ->when($filters['from'] ?? null, fn ($q, $v) => $q->where('from_user', 'like', '%'.$v.'%'))
                 ->when($filters['to'] ?? null, fn ($q, $v) => $q->where('to_user', 'like', '%'.$v.'%'))
                 ->when($filters['call_id'] ?? null, fn ($q, $v) => $q->where(fn ($q) => $q->where('call_id', 'like', '%'.$v.'%')->orWhere('conf_id', 'like', '%'.$v.'%')))
@@ -53,11 +64,148 @@ class SipTraceController extends Controller
                 ->orderByDesc('first_at')
                 ->orderByDesc('id')
                 ->paginate(50)
-                ->withQueryString()
-                ->through(fn (SipCall $call) => $this->callData($call)),
+                ->withQueryString()),
             'filters' => (object) $filters,
             'sync' => fn () => $this->syncStatus(),
         ]);
+    }
+
+    public function dashboard(Request $request): Response
+    {
+        $validated = $request->validate(['window' => ['nullable', 'in:15,60,360,1440']]);
+        $window = (int) ($validated['window'] ?? 60);
+
+        return Inertia::render('SipTraces/Dashboard', [
+            'window' => $window,
+            // En ventanas largas son cientos de miles de filas: se reutiliza el cálculo.
+            'stats' => Cache::remember("sip-dashboard:{$window}", $window > 60 ? 120 : 30, fn () => $this->stats($window)),
+        ]);
+    }
+
+    private function stats(int $window): array
+    {
+        $bucket = [15 => 1, 60 => 2, 360 => 10, 1440 => 30][$window];
+        $end = CarbonImmutable::now('UTC');
+        $since = $end->subMinutes($window);
+        $calls = fn () => SipCall::query()->where('first_at', '>=', $since->format('Y-m-d H:i:s.v'));
+
+        // substr sirve igual en MySQL y en SQLite para agrupar por minuto.
+        $rows = $calls()
+            ->selectRaw('substr(first_at, 1, 16) as minute, final_status, count(*) as total')
+            ->groupByRaw('substr(first_at, 1, 16), final_status')
+            ->toBase()
+            ->get();
+
+        $size = $bucket * 60;
+        $first = intdiv($since->getTimestamp(), $size) * $size;
+        $series = [];
+
+        for ($time = $first; $time <= $end->getTimestamp(); $time += $size) {
+            $series[$time] = ['time' => CarbonImmutable::createFromTimestampUTC($time)->format('Y-m-d\TH:i:s\Z'), 'answered' => 0, 'other' => 0];
+        }
+
+        $byStatus = [];
+
+        foreach ($rows as $row) {
+            $status = $row->final_status === null ? 0 : (int) $row->final_status;
+            $byStatus[$status] = ($byStatus[$status] ?? 0) + (int) $row->total;
+            $time = intdiv(CarbonImmutable::parse($row->minute, 'UTC')->getTimestamp(), $size) * $size;
+
+            if (isset($series[$time])) {
+                $series[$time][$status >= 200 && $status < 300 ? 'answered' : 'other'] += (int) $row->total;
+            }
+        }
+
+        arsort($byStatus);
+
+        $counts = 'count(*) as total, sum(case when final_status between 200 and 299 then 1 else 0 end) as answered, sum(case when final_status >= 300 then 1 else 0 end) as failed';
+        $accounts = $calls()
+            ->whereNotNull('account')
+            ->selectRaw("account, max(i_customer) as i_customer, {$counts}")
+            ->groupBy('account')
+            ->orderByDesc('total')
+            ->limit(10)
+            ->get();
+        $names = $this->customerNames($accounts);
+
+        return [
+            'bucketMinutes' => $bucket,
+            'series' => array_values($series),
+            'results' => collect($byStatus)->map(fn (int $total, int $status) => ['status' => $status ?: null, 'total' => $total])->values(),
+            'withAccount' => $calls()->whereNotNull('account')->count(),
+            'accounts' => $accounts->map(fn (SipCall $row) => [
+                'account' => $row->account,
+                'customer' => $names[$row->account] ?? null,
+                'total' => (int) $row->total,
+                'answered' => (int) $row->answered,
+                'failed' => (int) $row->failed,
+            ]),
+            'failedDestinations' => $calls()
+                ->where('final_status', '>=', 300)
+                ->whereNotNull('to_user')
+                ->selectRaw('to_user, count(*) as total')
+                ->groupBy('to_user')
+                ->orderByDesc('total')
+                ->limit(10)
+                ->toBase()
+                ->get()
+                ->map(fn (object $row) => ['to' => $row->to_user, 'total' => (int) $row->total]),
+            'generatedAt' => $end->format('Y-m-d\TH:i:s\Z'),
+        ];
+    }
+
+    /** Filtro por número de cuenta o por nombre del customer. */
+    private function accountFilter(?string $value): ?Closure
+    {
+        if ($value === null || $value === '') {
+            return null;
+        }
+
+        $customers = PortaoneCustomer::query()->where('name', 'like', '%'.$value.'%')->limit(200)->pluck('i_customer');
+
+        return fn ($query) => $query->where(fn ($q) => $q->where('account', 'like', '%'.$value.'%')->orWhereIn('i_customer', $customers));
+    }
+
+    /** Convierte la página de llamadas agregando el nombre del customer de cada cuenta. */
+    private function withNames(LengthAwarePaginator $calls): LengthAwarePaginator
+    {
+        $names = $this->customerNames($calls->getCollection());
+
+        return $calls->through(fn (SipCall $call) => $this->callData($call, $names[$call->account] ?? null));
+    }
+
+    /**
+     * Nombre del customer por cuenta: primero por la cuenta sincronizada y, si no
+     * está, por el número de customer que trae la señalización.
+     *
+     * @return array<string, string>
+     */
+    private function customerNames(Collection $rows): array
+    {
+        $rows = $rows->whereNotNull('account');
+
+        if ($rows->isEmpty()) {
+            return [];
+        }
+
+        $accounts = PortaoneAccount::query()->whereIn('account_id', $rows->pluck('account')->unique())->get(['account_id', 'client_id', 'i_customer'])->keyBy('account_id');
+        $customers = PortaoneCustomer::query()
+            ->whereIn('i_customer', $accounts->pluck('i_customer')->merge($rows->pluck('i_customer'))->filter()->unique())
+            ->get(['client_id', 'i_customer', 'name']);
+        $names = [];
+
+        foreach ($rows as $row) {
+            $account = $accounts->get($row->account);
+            $customer = $account !== null
+                ? $customers->first(fn ($c) => $c->client_id === $account->client_id && (int) $c->i_customer === (int) $account->i_customer)
+                : $customers->first(fn ($c) => (int) $c->i_customer === (int) $row->i_customer);
+
+            if ($customer !== null) {
+                $names[$row->account] = $customer->name;
+            }
+        }
+
+        return $names;
     }
 
     /** Estado de la recepción: qué se está procesando y cuál fue el último archivo. */
@@ -103,7 +251,7 @@ class SipTraceController extends Controller
             : SipCall::query()->where('conf_id', $call->conf_id)->get();
 
         return Inertia::render('SipTraces/Show', [
-            'call' => $this->callData($call),
+            'call' => $this->callData($call, $this->customerNames(collect([$call]))[$call->account] ?? null),
             'messages' => $this->readMessages($calls),
         ]);
     }
@@ -177,9 +325,11 @@ class SipTraceController extends Controller
         })->values();
     }
 
-    private function callData(SipCall $call): array
+    private function callData(SipCall $call, ?string $customer = null): array
     {
         return [
+            'account' => $call->account,
+            'customer' => $customer,
             'id' => $call->id,
             'callId' => $call->call_id,
             'confId' => $call->conf_id,

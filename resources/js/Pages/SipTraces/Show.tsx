@@ -2,6 +2,7 @@ import AuthenticatedLayout from '@/Layouts/AuthenticatedLayout';
 import { formatDateTime, useTimezone } from '@/lib/datetime';
 import { Head, Link } from '@inertiajs/react';
 import { useRef, useState } from 'react';
+import { resultLabel } from './results';
 import { statusClass, type SipCall, type SipMessage } from './types';
 
 const COLUMN = 220;
@@ -57,10 +58,11 @@ export default function SipTraceShow({ call, messages }: { call: SipCall; messag
     };
 
     const summary: [string, string][] = [
+        ['Cuenta de origen', [call.account, call.customer].filter(Boolean).join(' · ') || '—'],
         ['Origen', call.from ?? '—'],
         ['Destino', call.to ?? '—'],
         ['Inicio', call.startedAt ? formatDateTime(call.startedAt, timeZone, { dateStyle: 'short', timeStyle: 'medium' }) : '—'],
-        ['Resultado', call.status?.toString() ?? 'Sin respuesta final'],
+        ['Resultado', call.status === null ? resultLabel(null) : `${call.status} · ${resultLabel(call.status)}`],
         ['Call-ID', legs.join(', ') || call.callId],
         ['H323-Conf-ID', call.confId ?? '—'],
     ];
