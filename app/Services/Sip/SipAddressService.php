@@ -3,6 +3,7 @@
 namespace App\Services\Sip;
 
 use App\Models\PortaoneAccount;
+use App\Models\PortaoneCustomer;
 use App\Models\SipCall;
 use App\Models\SipIpBlock;
 use Carbon\CarbonImmutable;
@@ -89,6 +90,34 @@ class SipAddressService
         }
 
         return $totals->filter(fn (int $total) => $total >= $threshold)->keys();
+    }
+
+    /**
+     * Cuentas existentes contra las que la IP fue rechazada, con su entorno.
+     *
+     * @return array<int, array{client_id: int, account: string, customer: string|null}>
+     */
+    public function accountsTried(string $ip, int $minutes): array
+    {
+        $tried = DB::table('sip_ip_stats')
+            ->where('ip', $ip)
+            ->where('seen_at', '>=', CarbonImmutable::now('UTC')->subMinutes($minutes)->format('Y-m-d H:i:s'))
+            ->where('accounts', '!=', '')
+            ->pluck('accounts')
+            ->flatMap(fn (string $list) => explode(',', $list))
+            ->unique()
+            ->values();
+
+        return PortaoneAccount::query()
+            ->whereIn('account_id', $tried)
+            ->limit(20)
+            ->get(['account_id', 'client_id', 'i_customer'])
+            ->map(fn (PortaoneAccount $account) => [
+                'client_id' => (int) $account->client_id,
+                'account' => $account->account_id,
+                'customer' => PortaoneCustomer::query()->where('client_id', $account->client_id)->where('i_customer', $account->i_customer)->value('name'),
+            ])
+            ->all();
     }
 
     /** Por qué una IP no se puede bloquear ni a mano, o null si se puede. */

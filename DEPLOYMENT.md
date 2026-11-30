@@ -102,6 +102,8 @@ Aplicar el cambio recrea el contenedor `db`, con unos segundos de interrupción.
 - Las IP de las conexiones de vendors de PortaOne (`smaf:sync-sip-vendor-ips`, cada hora) nunca se
   bloquean.
 - Se bloquean también las IP desconocidas que intentan cuentas existentes con credenciales malas.
+- Los avisos van al chat de administración y, además, al chat de Telegram de cada cliente de SMAF
+  (con su bot propio si lo tiene) cuando afectan cuentas de su entorno; cada uno ve solo las suyas.
 - Cada bloqueo automático se avisa por Telegram al chat de administración y suma al contador del menú
   **Trazas SIP** (últimas 24 horas). Las IP válidas (con autorizaciones correctas) que fallan contra
   cuentas existentes no se bloquean: se avisan (`SMAF_SIPLOG_NOTIFY_FAILURES`, como mucho cada 6 horas).
