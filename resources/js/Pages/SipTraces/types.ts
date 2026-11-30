@@ -2,6 +2,8 @@ export interface SipCall {
     id: number;
     callId: string;
     confId: string | null;
+    account: string | null;
+    customer: string | null;
     from: string | null;
     to: string | null;
     startedAt: string | null;

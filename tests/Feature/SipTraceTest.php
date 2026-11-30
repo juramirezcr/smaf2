@@ -2,6 +2,8 @@
 
 namespace Tests\Feature;
 
+use App\Models\Client;
+use App\Models\PortaoneCustomer;
 use App\Models\SipCall;
 use App\Models\SipLogFile;
 use App\Models\User;
@@ -189,6 +191,47 @@ class SipTraceTest extends TestCase
         $this->actingAs($admin)->get('/sip-traces?window=5')->assertInertia($count('0'));
         $this->actingAs($admin)->get('/sip-traces?window=15')->assertInertia($count('1'));
         $this->actingAs($admin)->get('/sip-traces?window=60')->assertInertia($count('1'));
+    }
+
+    public function test_origin_account_and_customer_are_shown_and_searchable(): void
+    {
+        $client = Client::factory()->create();
+        PortaoneCustomer::query()->create(['client_id' => $client->id, 'i_customer' => 501, 'name' => 'Cliente Demo']);
+        $sample = file_get_contents(base_path('tests/Fixtures/sip-sample.log'));
+
+        // La autorización trae el usuario; la facturación, la cuenta y el customer.
+        $this->push($this->sample($sample."#smaf-account|aaaa-1111@192.0.2.10|usuario-auth||1\n"))->assertCreated();
+        $this->assertSame('usuario-auth', SipCall::sole()->account);
+
+        // Un lote posterior sin mensajes SIP completa la cuenta de la llamada ya indexada.
+        $this->push($this->sample("#smaf-account|aaaa-1111@192.0.2.10-b2b_1|cuenta-9|501|2\n"))->assertCreated();
+        $this->assertSame(['cuenta-9', 501], [SipCall::sole()->account, (int) SipCall::sole()->i_customer]);
+        $this->assertSame(0, SipLogFile::where('status', 'failed')->count());
+
+        $admin = $this->admin();
+        $this->actingAs($admin)->get('/sip-traces?account=Demo&code=486')->assertInertia(fn (AssertableInertia $page) => $page
+            ->has('calls.data', 1)
+            ->where('calls.data.0.account', 'cuenta-9')
+            ->where('calls.data.0.customer', 'Cliente Demo'));
+        $this->actingAs($admin)->get('/sip-traces?account=otra')->assertInertia(fn (AssertableInertia $page) => $page->has('calls.data', 0));
+    }
+
+    public function test_dashboard_summarizes_results_and_accounts(): void
+    {
+        $this->push($this->sample(file_get_contents(base_path('tests/Fixtures/sip-sample.log'))."#smaf-account|aaaa-1111@192.0.2.10|cuenta-9|501|2\n"));
+        $this->travelTo('2026-11-27 20:30:00 UTC');
+
+        $this->actingAs(User::factory()->create())->get('/sip-traces/dashboard')->assertForbidden();
+        $this->actingAs($this->admin())->get('/sip-traces/dashboard?window=60')->assertInertia(fn (AssertableInertia $page) => $page
+            ->component('SipTraces/Dashboard')
+            ->where('window', 60)
+            ->where('stats.results.0.status', 486)
+            ->where('stats.results.0.total', 1)
+            ->where('stats.accounts.0.account', 'cuenta-9')
+            ->where('stats.accounts.0.failed', 1)
+            ->where('stats.failedDestinations.0.to', '50661110000')
+            ->where('stats.series', fn ($series) => collect($series)->sum('other') === 1 && collect($series)->sum('answered') === 0));
+        $this->actingAs($this->admin())->get('/sip-traces/dashboard?window=15')->assertInertia(fn (AssertableInertia $page) => $page->has('stats.results', 0));
     }
 
     public function test_old_logs_are_pruned_with_their_calls_and_files(): void

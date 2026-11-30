@@ -23,7 +23,10 @@ import urllib.request
 import uuid
 from datetime import datetime
 
-HEADER = re.compile(rb'^(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3})(?:\.\d{3})?Z\|[^|\n]*\|[^|\n]*\|(\w\w)\|\d+\|(.*)$', re.M)
+# grupos: hora, proceso, Call-ID, tipo, resto de la cabecera
+HEADER = re.compile(rb'^(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3})(?:\.\d{3})?Z\|([^|\n]*)\|([^|\n]*)\|(\w\w)\|\d+\|(.*)$', re.M)
+CALLING_PARTY = re.compile(rb'^PortaOne-Calling-Party\s*=\s*"([^"\n]*)"', re.M)
+USER_NAME = re.compile(rb'^User-Name\s*=\s*"([^"|\n]+)"', re.M)
 CSEQ = re.compile(rb'^CSeq:[ \t]*\d+[ \t]+([A-Z]+)', re.M | re.I)
 AUTH = re.compile(rb'^((?:Proxy-)?Authorization[ \t]*:).*(?:\n[ \t].*)*', re.M | re.I)
 ADDRESS = re.compile(rb'(?:\d{1,3}\.){3}\d{1,3}:\d+|\[[0-9a-fA-F:]+\]:\d+')
@@ -54,9 +57,37 @@ def split_records(data, final=False):
 class Filter:
     def __init__(self):
         self.seen = {}
+        self.accounts = set()
+
+    def account(self, head, block):
+        """Cuenta que origina la llamada, tomada de los mensajes de facturación.
+
+        Solo salen la cuenta y el número de customer: esos mensajes traen además
+        las credenciales digest del teléfono, que nunca se envían.
+        """
+        if head.group(4) != b'IA' or not head.group(2).startswith(b'b2bua'):
+            return None
+
+        call_id, account, customer, rank = head.group(3), None, b'', 0
+        party = CALLING_PARTY.search(block)
+        if party:
+            fields = dict(item.split(b'=', 1) for item in party.group(1).split(b';') if b'=' in item)
+            if b'bill-to' in fields:
+                account, customer, rank = fields[b'bill-to'], fields.get(b'x', b''), 2
+        if account is None and b'sending AAA request' in head.group(5):
+            user = USER_NAME.search(block)
+            if user:
+                account, rank = user.group(1), 1
+
+        if account is None or not call_id or b'|' in account or (call_id, account, rank) in self.accounts:
+            return None
+        self.accounts.add((call_id, account, rank))
+        return b'|'.join([b'#smaf-account', call_id, account, customer, str(rank).encode()]) + b'\n'
 
     def keep(self, head, block):
-        if head.group(2) != b'IS':
+        if head.group(4) == b'IA':
+            return self.account(head, block)
+        if head.group(4) != b'IS':
             return None
         method = CSEQ.search(block)
         if not method or method.group(1).upper() not in CALL_METHODS:
@@ -64,8 +95,8 @@ class Filter:
         block = AUTH.sub(rb'\1 [oculto]', block)
 
         # Quien envía y quien recibe registran el mismo salto con milisegundos de diferencia.
-        addresses = ADDRESS.findall(head.group(3))
-        if b'RECEIVED' not in head.group(3):
+        addresses = ADDRESS.findall(head.group(5))
+        if b'RECEIVED' not in head.group(5):
             addresses.reverse()
         # El otro extremo puede registrar las cabeceras en otro orden y anotar el rport.
         lines = RPORT.sub(b'rport', block[block.find(b'\n') + 1:]).split(b'\n')
