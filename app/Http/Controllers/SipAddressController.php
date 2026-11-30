@@ -44,6 +44,7 @@ class SipAddressController extends Controller
                 'failures' => (int) config('smaf.siplog.auto_block_failures'),
                 'minutes' => (int) config('smaf.siplog.auto_block_minutes'),
                 'hours' => (int) config('smaf.siplog.auto_block_hours'),
+                'repeatHours' => (int) config('smaf.siplog.auto_block_repeat_hours'),
             ],
             'window' => $window,
             'search' => $filters['ip'] ?? '',
@@ -57,7 +58,7 @@ class SipAddressController extends Controller
     {
         abort_unless(filter_var($ip, FILTER_VALIDATE_IP, FILTER_FLAG_IPV4) !== false, 404);
 
-        $calls = SipCall::query()->where('source_ip', $ip)->orderByDesc('first_at')->limit(50)->get();
+        $calls = SipCall::query()->where(fn ($q) => $q->where('source_ip', $ip)->orWhere('challenged_ip', $ip))->orderByDesc('first_at')->limit(50)->get();
         $rejected = DB::table('sip_ip_stats')->where('ip', $ip)->where('accounts', '!=', '')->orderByDesc('seen_at')->limit(100)->get(['accounts']);
 
         return Inertia::render('SipTraces/Address', [
@@ -79,19 +80,20 @@ class SipAddressController extends Controller
 
     public function block(Request $request, string $ip): RedirectResponse
     {
-        $validated = $request->validate(['hours' => ['required', 'integer', 'in:1,24,168,720']]);
+        $validated = $request->validate(['hours' => ['required', 'integer', 'in:0,1,24,168,720']]);
         $address = $this->addresses->find($ip);
 
         // La regla se comprueba aquí: ocultar el botón no basta.
         if (! $address['canBlock']) {
-            throw ValidationException::withMessages(['ip' => $address['protection'] ?? 'La IP ya está bloqueada o no tiene intentos rechazados.']);
+            throw ValidationException::withMessages(['ip' => $address['protection'] ?? 'La IP ya está bloqueada o no tiene rechazos.']);
         }
 
         SipIpBlock::create([
             'ip' => $ip,
             'user_id' => $request->user()->id,
-            'reason' => "{$address['invalidAccount']} de cuenta inválida, {$address['failedAuth']} rechazos en total",
-            'expires_at' => now()->addHours((int) $validated['hours']),
+            'reason' => "Manual: {$address['unauthorized']} sin autorización, ".($address['calls'] - $address['answered']).' llamadas no contestadas',
+            // 0 horas = permanente.
+            'expires_at' => (int) $validated['hours'] === 0 ? SipIpBlock::PERMANENT : now()->addHours((int) $validated['hours']),
         ]);
         Log::warning('IP SIP bloqueada', ['ip' => $ip, 'user_id' => $request->user()->id, 'hours' => $validated['hours']]);
 
@@ -116,7 +118,7 @@ class SipAddressController extends Controller
             'reason' => $block->reason,
             'by' => $block->user_id === null ? 'Automático' : ($users[$block->user_id] ?? '—'),
             'createdAt' => $block->created_at->toIso8601String(),
-            'expiresAt' => $block->expires_at->toIso8601String(),
+            'expiresAt' => $block->isPermanent() ? null : $block->expires_at->toIso8601String(),
             'releasedAt' => $block->released_at?->toIso8601String(),
             'releasedBy' => $users[$block->released_by] ?? null,
         ]);

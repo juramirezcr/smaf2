@@ -10,8 +10,13 @@ export interface Address {
     registerFailed: number;
     callRejected: number;
     invalidAccount: number;
+    unanswered: number;
+    unauthorized: number;
     failedAuth: number;
-    kind: 'client' | 'registered' | 'own' | 'unknown';
+    kind: 'client' | 'registered' | 'vendor' | 'own' | 'unknown';
+    customers: string[];
+    accounts: string[];
+    targeted: string[];
     protection: string | null;
     canBlock: boolean;
     blockedUntil: string | null;
@@ -22,12 +27,13 @@ export interface Block {
     reason: string;
     by: string;
     createdAt: string;
-    expiresAt: string;
+    expiresAt: string | null;
     releasedAt: string | null;
     releasedBy: string | null;
 }
 
-const KINDS: Record<Address['kind'], [string, string]> = {
+export const KINDS: Record<Address['kind'], [string, string]> = {
+    vendor: ['Vendor', 'bg-sky-100 text-sky-800 dark:bg-sky-900/40 dark:text-sky-300'],
     client: ['Cliente', 'bg-emerald-100 text-emerald-800 dark:bg-emerald-900/40 dark:text-emerald-300'],
     registered: ['Registro válido', 'bg-emerald-100 text-emerald-800 dark:bg-emerald-900/40 dark:text-emerald-300'],
     own: ['Propia', 'bg-gray-100 text-gray-700 dark:bg-gray-700 dark:text-gray-300'],
@@ -62,6 +68,20 @@ export function EnforcementWarning({ seconds }: { seconds: number | null }) {
                 ? 'El PortaSIP todavía no consulta la lista: los bloqueos se registran, pero no se aplican en la central.'
                 : `El PortaSIP no consulta la lista desde hace ${Math.floor(seconds / 60)} min: los bloqueos nuevos no se están aplicando.`}
         </p>
+    );
+}
+
+/** Cliente asociado a la IP y, si no lo hay, de quién son las cuentas que intenta usar. */
+export function Owner({ address }: { address: Address }) {
+    return (
+        <>
+            {address.customers.length > 0 && <p className="font-medium">{address.customers.join(', ')}</p>}
+            {address.accounts.length > 0 && <p className="text-xs text-gray-500 dark:text-gray-400">{address.accounts.join(', ')}</p>}
+            {address.customers.length === 0 && address.targeted.length > 0 && (
+                <p className="text-xs text-amber-700 dark:text-amber-300">Intenta cuentas de {address.targeted.join(', ')}</p>
+            )}
+            {address.customers.length === 0 && address.accounts.length === 0 && address.targeted.length === 0 && '—'}
+        </>
     );
 }
 
@@ -101,11 +121,16 @@ export function BlockButton({ address }: { address: Address }) {
                 <option value={24}>24 horas</option>
                 <option value={168}>7 días</option>
                 <option value={720}>30 días</option>
+                <option value={0}>Permanente</option>
             </select>
             <button
                 type="button"
                 onClick={() =>
-                    window.confirm(`¿Bloquear ${address.ip}? Dejará de poder comunicarse con la central.`) &&
+                    window.confirm(
+                        address.kind === 'unknown'
+                            ? `¿Bloquear ${address.ip}? Dejará de poder comunicarse con la central.`
+                            : `ATENCIÓN: ${address.ip} es ${address.kind === 'client' ? 'una cuenta de un cliente' : 'una IP con registros válidos'}. Si la bloquea, se quedará sin servicio. ¿Continuar?`,
+                    ) &&
                     router.post(route('sip-traces.ips.block', address.ip), { hours }, { preserveScroll: true })
                 }
                 className="rounded bg-red-600 px-3 py-1 text-xs font-semibold text-white hover:bg-red-700"

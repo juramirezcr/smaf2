@@ -4,9 +4,11 @@ namespace Tests\Feature;
 
 use App\Models\Client;
 use App\Models\PortaoneAccount;
+use App\Models\PortaoneCustomer;
 use App\Models\SipIpBlock;
 use App\Models\SipLogFile;
 use App\Models\User;
+use App\Services\PortaOneClient;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\DB;
@@ -72,12 +74,13 @@ class SipAddressTest extends TestCase
         $this->assertSame(self::ATTACKER, array_key_first($rows));
         $attacker = $rows[self::ATTACKER];
         $this->assertSame([1, 0, 2, 'unknown', true], [$attacker['calls'], $attacker['answered'], $attacker['invalidAccount'], $attacker['kind'], $attacker['canBlock']]);
-        $this->assertSame(['registered', false], [$rows[self::CUSTOMER]['kind'], $rows[self::CUSTOMER]['canBlock']]);
+        // Una IP válida con rechazos se puede bloquear a mano.
+        $this->assertSame(['registered', true], [$rows[self::CUSTOMER]['kind'], $rows[self::CUSTOMER]['canBlock']]);
         $this->assertSame(['own', false], [$rows['192.0.2.9']['kind'], $rows['192.0.2.9']['canBlock']]);
 
-        // Una IP que es cuenta de un cliente queda protegida aunque solo falle.
+        // Una IP que es cuenta de un cliente no se bloquea sola, pero sí a mano.
         PortaoneAccount::query()->create(['client_id' => Client::factory()->create()->id, 'i_account' => 1, 'i_customer' => 1, 'account_id' => self::ATTACKER]);
-        $this->assertSame(['client', false], [$this->addresses()[self::ATTACKER]['kind'], $this->addresses()[self::ATTACKER]['canBlock']]);
+        $this->assertSame(['client', true], [$this->addresses()[self::ATTACKER]['kind'], $this->addresses()[self::ATTACKER]['canBlock']]);
     }
 
     public function test_the_detail_shows_attempted_accounts_and_messages(): void
@@ -105,9 +108,10 @@ class SipAddressTest extends TestCase
         $this->assertSame($admin->id, (int) SipIpBlock::sole()->released_by);
     }
 
-    public function test_protected_addresses_and_unauthorized_users_cannot_block(): void
+    public function test_own_addresses_and_unauthorized_users_cannot_block(): void
     {
-        foreach ([self::CUSTOMER, '192.0.2.9', '10.0.0.1', '8.8.8.8'] as $ip) {
+        // Propias, privadas o sin actividad.
+        foreach (['192.0.2.9', '10.0.0.1', '8.8.8.8'] as $ip) {
             $this->actingAs($this->admin())->post("/sip-traces/ips/{$ip}/block", ['hours' => 24])->assertSessionHasErrors('ip');
         }
 
@@ -118,35 +122,48 @@ class SipAddressTest extends TestCase
         $this->assertSame(0, SipIpBlock::count());
     }
 
-    public function test_ten_failed_calls_to_a_destination_block_only_unknown_addresses(): void
+    public function test_ten_unauthorized_requests_block_only_unknown_addresses(): void
     {
-        $calls = [];
+        $rejected = fn (string $ip, int $times, string $reason) => str_repeat("#smaf-auth|{$ip}|register|{$reason}|100\n", $times);
+        $log = $rejected('203.0.113.60', 10, 'wrong_passwd')
+            .$rejected('203.0.113.61', 9, 'invalid_account')
+            // Rechazos que no son de autorización: no cuentan.
+            .$rejected('203.0.113.62', 30, 'cld_blocked')
+            // Un cliente que además se autoriza.
+            .$rejected(self::CUSTOMER, 40, 'invalid_account');
 
-        foreach ([self::ATTACKER => 10, self::CUSTOMER => 12, '203.0.113.77' => 9] as $ip => $total) {
-            for ($i = 0; $i < $total; $i++) {
-                $calls[] = ['call_id' => "{$ip}-{$i}", 'source_ip' => $ip, 'to_user' => '50670000000', 'final_status' => 403, 'first_at' => '2026-11-27 20:05:00.000', 'message_count' => 2];
-            }
+        // Diez llamadas que reciben el reto y nunca envían credenciales.
+        for ($i = 0; $i < 10; $i++) {
+            $log .= "27 Nov 20:02:0{$i}.000/c/b2bua: RECEIVED message from 203.0.113.63:5060:\nINVITE sip:900@198.51.100.1 SIP/2.0\nCall-ID: reto-{$i}\nCSeq: 1 INVITE\nContent-Length: 0\n\n\n"
+                ."27 Nov 20:02:0{$i}.100/c/b2bua: SENDING message to 203.0.113.63:5060:\nSIP/2.0 401 Unauthorized\nCall-ID: reto-{$i}\nCSeq: 1 INVITE\nContent-Length: 0\n\n\n";
         }
 
-        DB::table('sip_calls')->insert($calls);
+        // El reto normal seguido de la validación correcta no cuenta.
+        for ($i = 0; $i < 12; $i++) {
+            $log .= "27 Nov 20:03:{$i}.000/c/b2bua: SENDING message to 203.0.113.64:5060:\nSIP/2.0 401 Unauthorized\nCall-ID: ok-{$i}\nCSeq: 1 INVITE\nContent-Length: 0\n\n\n#smaf-source|ok-{$i}|203.0.113.64\n";
+        }
+
+        $this->withToken('secret-token')
+            ->post('/api/sip-logs', ['file' => UploadedFile::fake()->createWithContent('c.log', $log)], ['Accept' => 'application/json'])
+            ->assertCreated();
 
         $this->artisan('smaf:auto-block-sip')->assertSuccessful();
         $this->artisan('smaf:auto-block-sip')->assertSuccessful();
 
-        $this->assertSame([self::ATTACKER], SipIpBlock::pluck('ip')->all());
-        $this->assertNull(SipIpBlock::sole()->user_id);
-        $this->assertStringContainsString('10 llamadas fallidas a 50670000000', SipIpBlock::sole()->reason);
+        $this->assertSame(['203.0.113.60', '203.0.113.63'], SipIpBlock::orderBy('ip')->pluck('ip')->all());
+        $this->assertStringContainsString('10 solicitudes sin autorización', SipIpBlock::first()->reason);
+        $this->assertNull(SipIpBlock::first()->user_id);
 
         // Si alguien la desbloquea, no se vuelve a bloquear sola.
-        $this->actingAs($this->admin())->delete('/sip-traces/ips/'.self::ATTACKER.'/block');
+        $this->actingAs($this->admin())->delete('/sip-traces/ips/203.0.113.60/block');
         $this->artisan('smaf:auto-block-sip')->assertSuccessful();
-        $this->assertSame(1, SipIpBlock::count());
+        $this->assertSame(2, SipIpBlock::count());
     }
 
     public function test_auto_block_can_be_disabled(): void
     {
         config(['smaf.siplog.auto_block_failures' => 0]);
-        DB::table('sip_calls')->insert(array_map(fn (int $i) => ['call_id' => "x-{$i}", 'source_ip' => self::ATTACKER, 'to_user' => '1', 'final_status' => 403, 'first_at' => '2026-11-27 20:05:00.000', 'message_count' => 1], range(1, 20)));
+        DB::table('sip_ip_stats')->update(['unauthorized' => 500]);
 
         $this->artisan('smaf:auto-block-sip')->assertSuccessful();
 
@@ -168,6 +185,67 @@ class SipAddressTest extends TestCase
             ->where('incidents.addresses', 1)
             ->where('incidents.countries.0.country', 'NL')
             ->where('incidents.countries.0.rejected', 2));
+    }
+
+    public function test_repeat_offenders_get_a_week_and_then_a_permanent_block(): void
+    {
+        config(['smaf.siplog.auto_block_failures' => 2]);
+        $offend = function () {
+            DB::table('sip_ip_stats')->where('ip', self::ATTACKER)->update(['unauthorized' => 5, 'seen_at' => now()->utc()->format('Y-m-d H:i:s')]);
+            $this->artisan('smaf:auto-block-sip')->assertSuccessful();
+
+            return SipIpBlock::latest('id')->first();
+        };
+
+        $first = $offend();
+        $this->assertSame(24, (int) round(now()->diffInHours($first->expires_at)));
+
+        $this->travel(25)->hours();
+        $second = $offend();
+        $this->assertSame(168, (int) round(now()->diffInHours($second->expires_at)));
+
+        $this->travel(8)->days();
+        $this->assertTrue($offend()->isPermanent());
+        $this->assertSame(3, SipIpBlock::count());
+    }
+
+    public function test_vendor_addresses_from_portaone_are_never_blocked(): void
+    {
+        $client = Client::factory()->create(['portaone_username' => 'u', 'portaone_token' => 't']);
+        $this->app->bind(PortaOneClient::class, fn () => new class
+        {
+            public function fetchVendorConnections(): array
+            {
+                return [['remote_ip' => '203.0.113.50:5060', 'vendor_name' => 'Carrier Demo'], ['remote_ip' => null]];
+            }
+        });
+
+        $this->artisan('smaf:sync-sip-vendor-ips')->assertSuccessful();
+        $this->assertSame(['203.0.113.50'], DB::table('sip_vendor_ips')->where('client_id', $client->id)->pluck('ip')->all());
+
+        $row = $this->addresses()[self::ATTACKER];
+        $this->assertSame(['vendor', false], [$row['kind'], $row['canBlock']]);
+
+        $this->actingAs($this->admin())->post('/sip-traces/ips/'.self::ATTACKER.'/block', ['hours' => 0])->assertSessionHasErrors('ip');
+        config(['smaf.siplog.auto_block_failures' => 1]);
+        $this->artisan('smaf:auto-block-sip')->assertSuccessful();
+        $this->assertSame(0, SipIpBlock::where('ip', self::ATTACKER)->count());
+    }
+
+    public function test_addresses_are_linked_to_their_customer(): void
+    {
+        $client = Client::factory()->create();
+        PortaoneCustomer::query()->create(['client_id' => $client->id, 'i_customer' => 7, 'name' => 'Cliente Registrado']);
+        PortaoneCustomer::query()->create(['client_id' => $client->id, 'i_customer' => 8, 'name' => 'Cliente Atacado']);
+        PortaoneAccount::query()->create(['client_id' => $client->id, 'i_account' => 1, 'i_customer' => 7, 'account_id' => '50600000000']);
+        PortaoneAccount::query()->create(['client_id' => $client->id, 'i_account' => 2, 'i_customer' => 8, 'account_id' => '101']);
+
+        $rows = $this->addresses();
+
+        $this->assertSame(['Cliente Registrado'], $rows[self::CUSTOMER]['customers']);
+        $this->assertSame(['50600000000'], $rows[self::CUSTOMER]['accounts']);
+        $this->assertSame([], $rows[self::ATTACKER]['customers']);
+        $this->assertSame(['Cliente Atacado'], $rows[self::ATTACKER]['targeted']);
     }
 
     public function test_blocklist_needs_its_own_token(): void

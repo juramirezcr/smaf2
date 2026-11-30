@@ -18,10 +18,12 @@ return [
         'blocklist_token' => env('SMAF_BLOCKLIST_TOKEN'),
         // IP o redes (CIDR) propias que nunca se pueden bloquear, separadas por coma.
         'allowlist' => env('SMAF_SIPLOG_ALLOWLIST', ''),
-        // Bloqueo automático: tantas llamadas fallidas a un mismo destino en tantos
-        // minutos, desde una IP desconocida. 0 llamadas = desactivado.
+        // Bloqueo automático: tantas solicitudes sin autorización en tantos minutos,
+        // desde una IP desconocida. 0 = desactivado.
         'auto_block_failures' => (int) env('SMAF_SIPLOG_AUTOBLOCK_FAILURES', 10),
         'auto_block_minutes' => (int) env('SMAF_SIPLOG_AUTOBLOCK_MINUTES', 60),
         'auto_block_hours' => (int) env('SMAF_SIPLOG_AUTOBLOCK_HOURS', 24),
+        // Duración al reincidir; a la tercera vez el bloqueo es permanente.
+        'auto_block_repeat_hours' => (int) env('SMAF_SIPLOG_AUTOBLOCK_REPEAT_HOURS', 168),
     ],
 ];

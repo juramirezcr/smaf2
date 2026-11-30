@@ -92,9 +92,17 @@ Aplicar el cambio recrea el contenedor `db`, con unos segundos de interrupción.
 - País por IP (tabla local, sin consultas externas). Descargue
   `https://download.db-ip.com/free/dbip-country-lite-AAAA-MM.csv.gz` (CC BY 4.0, atribución a DB-IP en
   la pantalla) y ejecute `php artisan smaf:import-ip-countries <archivo>`. Repetir de vez en cuando.
-- Bloqueo automático: `SMAF_SIPLOG_AUTOBLOCK_FAILURES` (10) llamadas fallidas a un mismo destino en
-  `SMAF_SIPLOG_AUTOBLOCK_MINUTES` (60) bloquean la IP `SMAF_SIPLOG_AUTOBLOCK_HOURS` (24) horas. Nunca
-  a cuentas de clientes, IP con autorizaciones correctas ni redes de `SMAF_SIPLOG_ALLOWLIST`.
+- Bloqueo automático: `SMAF_SIPLOG_AUTOBLOCK_FAILURES` (10) solicitudes sin autorización en
+  `SMAF_SIPLOG_AUTOBLOCK_MINUTES` (60) bloquean la IP `SMAF_SIPLOG_AUTOBLOCK_HOURS` (24) horas.
+  Cuentan los rechazos `invalid_account` y `wrong_passwd` y las llamadas que nunca respondieron al
+  reto de autenticación; el primer 401 no cuenta. Nunca a cuentas de clientes, IP con alguna
+  autorización correcta ni redes de `SMAF_SIPLOG_ALLOWLIST`.
+- Reincidencia: el primer bloqueo automático dura 24 h, el segundo 7 días y el tercero es
+  permanente. Los bloqueos deshechos a mano no cuentan.
+- Las IP de las conexiones de vendors de PortaOne (`smaf:sync-sip-vendor-ips`, cada hora) nunca se
+  bloquean.
+- A mano se puede bloquear cualquier IP ajena con rechazos, incluida la de un cliente (posible
+  intrusión); la pantalla pide confirmarlo.
 - Los bloqueos solo se aplican si el PortaSIP ejecuta `scripts/portasip-blocklist.py` como root con
   el token `SMAF_BLOCKLIST_TOKEN`. Pruebe antes con `--dry-run`; `--remove` quita regla y conjunto:
 

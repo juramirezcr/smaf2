@@ -2,7 +2,7 @@ import AuthenticatedLayout from '@/Layouts/AuthenticatedLayout';
 import { formatDateTime, useTimezone } from '@/lib/datetime';
 import { Head, Link, router, usePage } from '@inertiajs/react';
 import { useEffect, useState, type FormEvent } from 'react';
-import { BlockButton, EnforcementWarning, KindBadge, countryName, type Address, type Block } from './BlockControls';
+import { BlockButton, EnforcementWarning, KINDS, KindBadge, Owner, countryName, type Address, type Block } from './BlockControls';
 import Tabs from './Tabs';
 
 interface Props {
@@ -11,7 +11,7 @@ interface Props {
     addresses: Address[];
     blocks: Block[];
     blocklistSeconds: number | null;
-    autoBlock: { failures: number; minutes: number; hours: number };
+    autoBlock: { failures: number; minutes: number; hours: number; repeatHours: number };
 }
 
 const WINDOWS = [
@@ -23,11 +23,33 @@ const WINDOWS = [
 
 const CARD = 'overflow-hidden rounded-lg bg-white shadow-sm dark:bg-gray-800';
 const number = (value: number) => value.toLocaleString('es-CR');
+const FIELD = 'rounded-md border-gray-300 text-sm dark:border-gray-600 dark:bg-gray-700 dark:text-gray-100';
+
+type SortKey = 'calls' | 'answered' | 'unauthorized' | 'registerFailed' | 'callRejected';
+
+const COLUMNS: [SortKey, string][] = [
+    ['calls', 'Llamadas'],
+    ['answered', 'Contestadas'],
+    ['unauthorized', 'Sin autorización'],
+    ['registerFailed', 'Registros rechazados'],
+    ['callRejected', 'Llamadas rechazadas'],
+];
 
 export default function SipAddresses({ window: minutes, search, addresses, blocks, blocklistSeconds, autoBlock }: Props) {
     const timeZone = useTimezone();
     const errors = usePage().props.errors as Record<string, string>;
     const [ip, setIp] = useState(search);
+    const [country, setCountry] = useState('');
+    const [kind, setKind] = useState('');
+    const [sort, setSort] = useState<{ key: SortKey; descending: boolean }>({ key: 'calls', descending: true });
+
+    // Filtros y orden sobre lo ya cargado, para que respondan al instante.
+    const countries = [...new Set(addresses.map((row) => row.country))].sort((a, b) => countryName(a).localeCompare(countryName(b), 'es'));
+    const rows = addresses
+        .filter((row) => row.ip.startsWith(ip))
+        .filter((row) => country === '' || (row.country ?? '-') === country)
+        .filter((row) => kind === '' || (kind === 'blocked' ? row.blockedUntil !== null : row.kind === kind))
+        .sort((a, b) => (sort.descending ? b[sort.key] - a[sort.key] : a[sort.key] - b[sort.key]));
 
     useEffect(() => {
         const interval = setInterval(() => router.reload({ only: ['addresses', 'blocks', 'blocklistSeconds'] }), 30000);
@@ -52,8 +74,8 @@ export default function SipAddresses({ window: minutes, search, addresses, block
                     <EnforcementWarning seconds={blocklistSeconds} />
                     {autoBlock.failures > 0 && (
                         <p className="text-sm text-gray-500 dark:text-gray-400">
-                            Bloqueo automático: {autoBlock.failures} llamadas fallidas a un mismo destino en {autoBlock.minutes} min bloquean la IP por {autoBlock.hours} h.
-                            Nunca a clientes, registros válidos ni IP propias.
+                            Bloqueo automático: {autoBlock.failures} solicitudes sin autorización en {autoBlock.minutes} min bloquean la IP por {autoBlock.hours} h ({autoBlock.repeatHours / 24} días si
+                            reincide y permanente a la tercera), solo si no es de un cliente, un vendor ni tiene autorizaciones correctas. Las IP válidas con tráfico anómalo se bloquean a mano.
                         </p>
                     )}
                     {errors.ip && <p className="text-sm text-red-600 dark:text-red-400">{errors.ip}</p>}
@@ -74,12 +96,29 @@ export default function SipAddresses({ window: minutes, search, addresses, block
                                 {label}
                             </button>
                         ))}
+                        <select value={country} onChange={(event) => setCountry(event.target.value)} aria-label="País" className={`ml-auto ${FIELD}`}>
+                            <option value="">Todos los países</option>
+                            {countries.map((code) => (
+                                <option key={code ?? '-'} value={code ?? '-'}>
+                                    {countryName(code)}
+                                </option>
+                            ))}
+                        </select>
+                        <select value={kind} onChange={(event) => setKind(event.target.value)} aria-label="Tipo" className={FIELD}>
+                            <option value="">Todos los tipos</option>
+                            {Object.entries(KINDS).map(([value, [label]]) => (
+                                <option key={value} value={value}>
+                                    {label}
+                                </option>
+                            ))}
+                            <option value="blocked">Bloqueada</option>
+                        </select>
                         <input
                             value={ip}
                             onChange={(event) => setIp(event.target.value.replace(/[^0-9.]/g, ''))}
                             placeholder="Buscar IP"
                             aria-label="Buscar IP"
-                            className="ml-auto rounded-md border-gray-300 text-sm dark:border-gray-600 dark:bg-gray-700 dark:text-gray-100"
+                            className={FIELD}
                         />
                         <button className="rounded bg-indigo-600 px-4 py-2 text-sm text-white">Buscar</button>
                     </form>
@@ -92,16 +131,23 @@ export default function SipAddresses({ window: minutes, search, addresses, block
                                         <th className="px-4 py-3">IP de origen</th>
                                         <th className="px-4 py-3">País</th>
                                         <th className="px-4 py-3">Tipo</th>
-                                        <th className="px-4 py-3 text-right">Llamadas</th>
-                                        <th className="px-4 py-3 text-right">Contestadas</th>
-                                        <th className="px-4 py-3 text-right">Cuenta inválida</th>
-                                        <th className="px-4 py-3 text-right">Registros rechazados</th>
-                                        <th className="px-4 py-3 text-right">Llamadas rechazadas</th>
+                                        <th className="px-4 py-3">Cliente / cuenta</th>
+                                        {COLUMNS.map(([key, label]) => (
+                                            <th key={key} className="px-4 py-3 text-right" aria-sort={sort.key === key ? (sort.descending ? 'descending' : 'ascending') : 'none'}>
+                                                <button
+                                                    type="button"
+                                                    onClick={() => setSort({ key, descending: sort.key === key ? !sort.descending : true })}
+                                                    className={`font-medium hover:underline ${sort.key === key ? 'text-gray-900 dark:text-white' : ''}`}
+                                                >
+                                                    {label} {sort.key === key ? (sort.descending ? '▼' : '▲') : ''}
+                                                </button>
+                                            </th>
+                                        ))}
                                         <th className="px-4 py-3" />
                                     </tr>
                                 </thead>
                                 <tbody className="divide-y divide-gray-200 dark:divide-gray-700">
-                                    {addresses.map((address) => (
+                                    {rows.map((address) => (
                                         <tr key={address.ip}>
                                             <td className="px-4 py-2 font-mono">
                                                 <Link href={route('sip-traces.ips.show', address.ip)} className="text-indigo-600 hover:underline dark:text-indigo-400">
@@ -112,10 +158,13 @@ export default function SipAddresses({ window: minutes, search, addresses, block
                                             <td className="px-4 py-2">
                                                 <KindBadge address={address} />
                                             </td>
+                                            <td className="px-4 py-2">
+                                                <Owner address={address} />
+                                            </td>
                                             <td className="px-4 py-2 text-right tabular-nums">{number(address.calls)}</td>
                                             <td className="px-4 py-2 text-right tabular-nums">{number(address.answered)}</td>
-                                            <td className={`px-4 py-2 text-right tabular-nums ${address.invalidAccount > 0 ? 'font-semibold text-red-600 dark:text-red-400' : ''}`}>
-                                                {number(address.invalidAccount)}
+                                            <td className={`px-4 py-2 text-right tabular-nums ${address.unauthorized > 0 ? 'font-semibold text-red-600 dark:text-red-400' : ''}`}>
+                                                {number(address.unauthorized)}
                                             </td>
                                             <td className="px-4 py-2 text-right tabular-nums">{number(address.registerFailed)}</td>
                                             <td className="px-4 py-2 text-right tabular-nums">{number(address.callRejected)}</td>
@@ -124,10 +173,10 @@ export default function SipAddresses({ window: minutes, search, addresses, block
                                             </td>
                                         </tr>
                                     ))}
-                                    {addresses.length === 0 && (
+                                    {rows.length === 0 && (
                                         <tr>
-                                            <td colSpan={9} className="px-4 py-8 text-center text-gray-500 dark:text-gray-400">
-                                                Sin actividad por IP en este período.
+                                            <td colSpan={10} className="px-4 py-8 text-center text-gray-500 dark:text-gray-400">
+                                                Ninguna IP coincide en este período.
                                             </td>
                                         </tr>
                                     )}
@@ -145,7 +194,7 @@ export default function SipAddresses({ window: minutes, search, addresses, block
                                         {block.ip}
                                     </Link>
                                     <span className="text-gray-500 dark:text-gray-400">
-                                        {block.by} · {block.reason} · vence {formatDateTime(block.expiresAt, timeZone, { dateStyle: 'short', timeStyle: 'short' })}
+                                        {block.by} · {block.reason} · {block.expiresAt ? `vence ${formatDateTime(block.expiresAt, timeZone, { dateStyle: 'short', timeStyle: 'short' })}` : 'permanente'}
                                     </span>
                                 </li>
                             ))}

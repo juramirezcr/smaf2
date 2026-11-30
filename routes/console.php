@@ -105,3 +105,8 @@ Schedule::command('smaf:auto-block-sip')
     ->everyMinute()
     ->name('auto-block-sip')
     ->withoutOverlapping();
+
+Schedule::command('smaf:sync-sip-vendor-ips')
+    ->hourly()
+    ->name('sync-sip-vendor-ips')
+    ->withoutOverlapping();

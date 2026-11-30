@@ -2,7 +2,6 @@
 
 namespace App\Console\Commands;
 
-use App\Models\SipCall;
 use App\Models\SipIpBlock;
 use App\Services\Sip\SipAddressService;
 use Illuminate\Console\Command;
@@ -12,7 +11,7 @@ class AutoBlockSipAddresses extends Command
 {
     protected $signature = 'smaf:auto-block-sip';
 
-    protected $description = 'Bloquea las IP desconocidas que acumulan llamadas fallidas a un mismo destino.';
+    protected $description = 'Bloquea las IP desconocidas que acumulan solicitudes sin autorización.';
 
     public function handle(SipAddressService $addresses): int
     {
@@ -23,43 +22,29 @@ class AutoBlockSipAddresses extends Command
         }
 
         $minutes = max(1, (int) config('smaf.siplog.auto_block_minutes'));
-        $hours = max(1, (int) config('smaf.siplog.auto_block_hours'));
-
-        $offenders = SipCall::query()
-            ->whereNotNull('source_ip')
-            ->whereNotNull('to_user')
-            ->where('first_at', '>=', now()->utc()->subMinutes($minutes)->format('Y-m-d H:i:s.v'))
-            ->where('final_status', '>=', 300)
-            ->groupBy('source_ip', 'to_user')
-            ->havingRaw('count(*) >= ?', [$threshold])
-            ->selectRaw('source_ip, to_user, count(*) as total')
-            ->orderByDesc('total')
-            ->toBase()
-            ->get()
-            ->unique('source_ip');
 
         $blocked = 0;
 
-        foreach ($offenders as $offender) {
-            $ip = $offender->source_ip;
-
+        foreach ($addresses->offenders($minutes, $threshold) as $ip) {
             // Un desbloqueo manual se respeta: no se vuelve a bloquear sola en un día.
             if (SipIpBlock::query()->where('ip', $ip)->where(fn ($q) => $q->where('released_at', '>', now()->subDay())->orWhere(fn ($q) => $q->whereNull('released_at')->where('expires_at', '>', now())))->exists()) {
                 continue;
             }
 
-            // Las mismas protecciones que el botón: nunca clientes, registros válidos ni IP propias.
-            if ($addresses->find($ip)['protection'] !== null) {
+            // Solo las desconocidas: ni cuentas de clientes, ni IP con alguna autorización, ni propias.
+            if ($addresses->find($ip)['kind'] !== 'unknown') {
                 continue;
             }
+
+            $count = $addresses->find($ip, $minutes)['unauthorized'];
 
             SipIpBlock::create([
                 'ip' => $ip,
                 'user_id' => null,
-                'reason' => "{$offender->total} llamadas fallidas a {$offender->to_user} en {$minutes} min",
-                'expires_at' => now()->addHours($hours),
+                'reason' => "{$count} solicitudes sin autorización en {$minutes} min",
+                'expires_at' => SipIpBlock::nextExpiry($ip),
             ]);
-            Log::warning('IP SIP bloqueada automáticamente', ['ip' => $ip, 'to' => $offender->to_user, 'failed' => $offender->total]);
+            Log::warning('IP SIP bloqueada automáticamente', ['ip' => $ip, 'unauthorized' => $count]);
             $blocked++;
         }
 

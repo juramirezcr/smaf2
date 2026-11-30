@@ -1,7 +1,7 @@
 import AuthenticatedLayout from '@/Layouts/AuthenticatedLayout';
 import { formatDateTime, useTimezone } from '@/lib/datetime';
 import { Head, Link, usePage } from '@inertiajs/react';
-import { BlockButton, EnforcementWarning, KindBadge, countryName, type Address, type Block } from './BlockControls';
+import { BlockButton, EnforcementWarning, KindBadge, Owner, countryName, type Address, type Block } from './BlockControls';
 import ResultBadge from './ResultBadge';
 import Tabs from './Tabs';
 
@@ -25,7 +25,9 @@ export default function SipAddress({ address, rejectedAccounts, calls, messages,
     const stats: [string, number][] = [
         ['Llamadas', address.calls],
         ['Contestadas', address.answered],
+        ['Sin autorización', address.unauthorized],
         ['Cuenta inválida', address.invalidAccount],
+        ['Reto sin respuesta', address.unanswered],
         ['Registros aceptados', address.registerOk],
         ['Registros rechazados', address.registerFailed],
         ['Llamadas rechazadas', address.callRejected],
@@ -49,7 +51,11 @@ export default function SipAddress({ address, rejectedAccounts, calls, messages,
                                 <BlockButton address={address} />
                             </span>
                         </div>
-                        <p className={`mt-1 ${MUTED}`}>Actividad de todo el período que se conserva.</p>
+                        <div className="mt-2 text-sm">
+                            <p className={MUTED}>Cliente / cuenta</p>
+                            <Owner address={address} />
+                        </div>
+                        <p className={`mt-2 ${MUTED}`}>Actividad de todo el período que se conserva.</p>
                         <dl className="mt-4 grid gap-3 text-sm sm:grid-cols-3 lg:grid-cols-6">
                             {stats.map(([label, value]) => (
                                 <div key={label}>
@@ -120,7 +126,9 @@ export default function SipAddress({ address, rejectedAccounts, calls, messages,
                                 {history.map((block) => (
                                     <li key={block.createdAt} className="py-1">
                                         {time(block.createdAt)} · {block.by} · {block.reason} ·{' '}
-                                        {block.releasedAt ? `desbloqueada por ${block.releasedBy ?? '—'} el ${time(block.releasedAt)}` : `vence ${time(block.expiresAt)}`}
+                                        {block.releasedAt ? `desbloqueada por ${block.releasedBy ?? '—'} el ${time(block.releasedAt)}` : block.expiresAt
+                                              ? `vence ${time(block.expiresAt)}`
+                                              : 'permanente'}
                                     </li>
                                 ))}
                             </ul>
