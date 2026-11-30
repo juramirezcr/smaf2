@@ -132,6 +132,9 @@ services:
 
   db:
     image: mysql:8.4
+    # El índice de Trazas SIP se actualiza sin parar y el binlog (30 días por
+    # defecto) llenaría el disco. Se conserva 1 día; no hay réplicas que lo lean.
+    command: --binlog-expire-logs-seconds=86400
     environment:
       MYSQL_DATABASE: ${DB_DATABASE}
       MYSQL_USER: ${DB_USERNAME}

@@ -90,6 +90,10 @@ El volumen puede ser de varios GB comprimidos por día: mídalo antes con `--sta
 reserve disco para eso más el índice y vigile la cola `siplogs` (servicio `queue-siplogs`) los
 primeros días.
 
+Para que el índice no llene el disco, `compose.yaml` conserva el binlog de MySQL solo 1 día (el
+valor por defecto es 30). Por tanto, el binlog no sirve para recuperar datos de hace más de 24 horas.
+Aplicar el cambio recrea el contenedor `db`, con unos segundos de interrupción.
+
 ### En SMAF
 
 1. En `.env`, defina `SMAF_SIPLOG_TOKEN` (por ejemplo, con `openssl rand -hex 32`).
