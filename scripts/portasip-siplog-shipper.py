@@ -2,7 +2,8 @@
 """Envía a SMAF, de forma continua, la señalización SIP de llamadas de un PortaSIP.
 
 Pensado para cron (cada minuto) con un usuario sin privilegios. Solo LEE los logs.
-De signaling-<IP>.log toma únicamente los mensajes SIP de llamadas (IS), quita las
+De signaling-<IP>.log toma los mensajes SIP de llamadas (IS) y, de la facturación, la
+cuenta, la IP de origen y el resultado de la autorización. Quita las
 credenciales y la copia doble de cada salto interno, y los sube comprimidos.
 La posición leída solo avanza cuando SMAF confirma la recepción.
 
@@ -26,6 +27,8 @@ from datetime import datetime
 # grupos: hora, proceso, Call-ID, tipo, resto de la cabecera
 HEADER = re.compile(rb'^(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3})(?:\.\d{3})?Z\|([^|\n]*)\|([^|\n]*)\|(\w\w)\|\d+\|(.*)$', re.M)
 CALLING_PARTY = re.compile(rb'^PortaOne-Calling-Party\s*=\s*"([^"\n]*)"', re.M)
+REMOTE_ADDRESS = re.compile(rb'h323-remote-address\s*=\s*"?(?:h323-remote-address=)?((?:\d{1,3}\.){3}\d{1,3})')
+REASON = re.compile(rb'ErrorExplanation:([A-Za-z0-9_\-]+)')
 USER_NAME = re.compile(rb'^User-Name\s*=\s*"([^"|\n]+)"', re.M)
 CSEQ = re.compile(rb'^CSeq:[ \t]*\d+[ \t]+([A-Z]+)', re.M | re.I)
 AUTH = re.compile(rb'^((?:Proxy-)?Authorization[ \t]*:).*(?:\n[ \t].*)*', re.M | re.I)
@@ -58,35 +61,66 @@ class Filter:
     def __init__(self):
         self.seen = {}
         self.accounts = set()
+        self.requests = {}
 
-    def account(self, head, block):
-        """Cuenta que origina la llamada, tomada de los mensajes de facturación.
+    def billing(self, head, block):
+        """Datos que salen de los mensajes de facturación (RADIUS).
 
-        Solo salen la cuenta y el número de customer: esos mensajes traen además
-        las credenciales digest del teléfono, que nunca se envían.
+        Solo salen la cuenta, el customer, la IP de origen y el resultado de la
+        autorización: esos mensajes traen además las credenciales digest de los
+        teléfonos, que nunca se envían.
         """
-        if head.group(4) != b'IA' or not head.group(2).startswith(b'b2bua'):
+        process = head.group(2).split(b'[')[0]
+        if process not in (b'b2bua', b'registrar') or not head.group(3):
             return None
 
-        call_id, account, customer, rank = head.group(3), None, b'', 0
+        call_id, title, marks = head.group(3), head.group(5), []
+
+        if b'sending AAA request' in title:
+            address = REMOTE_ADDRESS.search(block)
+            user = USER_NAME.search(block)
+            if address:
+                self.requests[(process, call_id)] = (address.group(1), user.group(1) if user else b'')
+                if process == b'b2bua':
+                    marks.append([b'#smaf-source', call_id, address.group(1)])
+        elif b'AAA request accepted' in title or b'AAA request rejected' in title:
+            request = self.requests.pop((process, call_id), None)
+            if request:
+                reason = REASON.search(block)
+                if b'accepted' in title:
+                    result = b'ok'
+                else:
+                    result = reason.group(1) if reason else b'rejected'
+                kind = b'register' if process == b'registrar' else b'call'
+                marks.append([b'#smaf-auth', request[0], kind, result, request[1].replace(b'|', b'')])
+
+        if process == b'b2bua':
+            marks.extend(self.account(call_id, title, block))
+
+        return b''.join(b'|'.join(mark) + b'\n' for mark in marks) or None
+
+    def account(self, call_id, title, block):
+        """Cuenta que origina la llamada: la facturada pesa más que el usuario."""
+        account, customer, rank = None, b'', 0
         party = CALLING_PARTY.search(block)
         if party:
             fields = dict(item.split(b'=', 1) for item in party.group(1).split(b';') if b'=' in item)
             if b'bill-to' in fields:
                 account, customer, rank = fields[b'bill-to'], fields.get(b'x', b''), 2
-        if account is None and b'sending AAA request' in head.group(5):
+        if account is None and b'sending AAA request' in title:
             user = USER_NAME.search(block)
             if user:
                 account, rank = user.group(1), 1
 
-        if account is None or not call_id or b'|' in account or (call_id, account, rank) in self.accounts:
-            return None
+        if account is None or b'|' in account or (call_id, account, rank) in self.accounts:
+            return []
         self.accounts.add((call_id, account, rank))
-        return b'|'.join([b'#smaf-account', call_id, account, customer, str(rank).encode()]) + b'\n'
+        return [[b'#smaf-account', call_id, account, customer, str(rank).encode()]]
 
     def keep(self, head, block):
-        if head.group(4) == b'IA':
-            return self.account(head, block)
+        # IA, EA, WA...: mensajes de facturación, con cualquier nivel.
+        if head.group(4)[1:] == b'A':
+            return self.billing(head, block)
         if head.group(4) != b'IS':
             return None
         method = CSEQ.search(block)

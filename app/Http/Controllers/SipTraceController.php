@@ -6,6 +6,7 @@ use App\Models\PortaoneAccount;
 use App\Models\PortaoneCustomer;
 use App\Models\SipCall;
 use App\Models\SipLogFile;
+use App\Services\Sip\SipAddressService;
 use App\Services\Sip\SipLogParser;
 use Carbon\CarbonImmutable;
 use Closure;
@@ -77,6 +78,7 @@ class SipTraceController extends Controller
 
         return Inertia::render('SipTraces/Dashboard', [
             'window' => $window,
+            'incidents' => fn () => Cache::remember("sip-incidents:{$window}", 60, fn () => app(SipAddressService::class)->incidents($window)),
             // En ventanas largas son cientos de miles de filas: se reutiliza el cálculo.
             'stats' => Cache::remember("sip-dashboard:{$window}", $window > 60 ? 120 : 30, fn () => $this->stats($window)),
         ]);

@@ -23,6 +23,7 @@ use App\Http\Controllers\PortaoneAccountController;
 use App\Http\Controllers\PrefixRuleController;
 use App\Http\Controllers\ProcessRunController;
 use App\Http\Controllers\ProfileController;
+use App\Http\Controllers\SipAddressController;
 use App\Http\Controllers\SipTraceController;
 use Illuminate\Support\Facades\Route;
 
@@ -84,6 +85,10 @@ Route::middleware('auth')->group(function () {
     Route::middleware('system-admin')->prefix('sip-traces')->name('sip-traces.')->group(function () {
         Route::get('/', [SipTraceController::class, 'index'])->name('index');
         Route::get('/dashboard', [SipTraceController::class, 'dashboard'])->name('dashboard');
+        Route::get('/ips', [SipAddressController::class, 'index'])->name('ips.index');
+        Route::get('/ips/{ip}', [SipAddressController::class, 'show'])->name('ips.show')->where('ip', '[0-9.]+');
+        Route::post('/ips/{ip}/block', [SipAddressController::class, 'block'])->name('ips.block')->where('ip', '[0-9.]+')->middleware('not-read-only');
+        Route::delete('/ips/{ip}/block', [SipAddressController::class, 'release'])->name('ips.release')->where('ip', '[0-9.]+')->middleware('not-read-only');
         Route::get('/{call}', [SipTraceController::class, 'show'])->name('show');
     });
     Route::get('/imports', [ImportBatchController::class, 'index'])->name('imports.index');

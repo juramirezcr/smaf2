@@ -14,5 +14,14 @@ return [
         'retention_hours' => (int) env('SMAF_SIPLOG_RETENTION_HOURS', 24),
         // No se reciben más logs si queda menos espacio libre que esto.
         'min_free_gb' => (float) env('SMAF_SIPLOG_MIN_FREE_GB', 5),
+        // Token con el que el PortaSIP consulta la lista de IP bloqueadas; vacío = deshabilitada.
+        'blocklist_token' => env('SMAF_BLOCKLIST_TOKEN'),
+        // IP o redes (CIDR) propias que nunca se pueden bloquear, separadas por coma.
+        'allowlist' => env('SMAF_SIPLOG_ALLOWLIST', ''),
+        // Bloqueo automático: tantas llamadas fallidas a un mismo destino en tantos
+        // minutos, desde una IP desconocida. 0 llamadas = desactivado.
+        'auto_block_failures' => (int) env('SMAF_SIPLOG_AUTOBLOCK_FAILURES', 10),
+        'auto_block_minutes' => (int) env('SMAF_SIPLOG_AUTOBLOCK_MINUTES', 60),
+        'auto_block_hours' => (int) env('SMAF_SIPLOG_AUTOBLOCK_HOURS', 24),
     ],
 ];

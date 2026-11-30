@@ -100,3 +100,8 @@ Schedule::command('smaf:prune-sip-logs')
     ->hourly()
     ->name('prune-sip-logs')
     ->withoutOverlapping();
+
+Schedule::command('smaf:auto-block-sip')
+    ->everyMinute()
+    ->name('auto-block-sip')
+    ->withoutOverlapping();

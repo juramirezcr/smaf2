@@ -35,7 +35,14 @@ class SipLogParser
     /** @var array<string, array{account: string, i_customer: int|null, rank: int}> */
     private array $accounts = [];
 
-    private const ACCOUNT_MARK = '#smaf-account|';
+    /** @var array<string, string> IP de origen por Call-ID */
+    private array $sources = [];
+
+    /** @var array<int, array{ip: string, kind: string, result: string, account: string}> */
+    private array $authEvents = [];
+
+    /** Prefijo de las líneas de datos que agrega el agente entre los mensajes. */
+    private const MARK = '#smaf-';
 
     public function __construct(
         private readonly string $timezone = 'UTC',
@@ -76,6 +83,49 @@ class SipLogParser
     public function accounts(): array
     {
         return $this->accounts;
+    }
+
+    /** @return array<string, string> */
+    public function sources(): array
+    {
+        return $this->sources;
+    }
+
+    /** @return array<int, array{ip: string, kind: string, result: string, account: string}> */
+    public function authEvents(): array
+    {
+        return $this->authEvents;
+    }
+
+    private function readMark(string $line): void
+    {
+        $parts = explode('|', $line);
+
+        match ($parts[0]) {
+            '#smaf-account' => $this->readAccount($line),
+            '#smaf-source' => $this->readSource($parts),
+            '#smaf-auth' => $this->readAuth($parts),
+            default => null,
+        };
+    }
+
+    private function readSource(array $parts): void
+    {
+        [, $callId, $ip] = array_pad($parts, 3, '');
+        $callId = $this->baseCallId($this->clip($callId, 191));
+
+        if ($callId !== '' && filter_var($ip, FILTER_VALIDATE_IP, FILTER_FLAG_IPV4)) {
+            $this->sources[$callId] ??= $ip;
+        }
+    }
+
+    private function readAuth(array $parts): void
+    {
+        [, $ip, $kind, $result, $account] = array_pad($parts, 5, '');
+
+        if (filter_var($ip, FILTER_VALIDATE_IP, FILTER_FLAG_IPV4) && in_array($kind, ['register', 'call'], true)) {
+            $this->authEvents[] = ['ip' => $ip, 'kind' => $kind, 'result' => $this->clip($result, 40), 'account' => $this->clip($account, 64)];
+        }
     }
 
     private function readAccount(string $line): void
@@ -135,13 +185,13 @@ class SipLogParser
         $message = null;
 
         foreach ($lines as $line) {
-            if (str_starts_with($line, self::ACCOUNT_MARK)) {
+            if (str_starts_with($line, self::MARK)) {
                 if ($message !== null && ($built = $this->build($message)) !== null) {
                     yield $built;
                 }
 
                 $message = null;
-                $this->readAccount($line);
+                $this->readMark($line);
 
                 continue;
             }

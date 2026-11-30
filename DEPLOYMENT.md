@@ -87,6 +87,23 @@ Para que el índice no llene el disco, `compose.yaml` conserva el binlog de MySQ
 valor por defecto es 30). Por tanto, el binlog no sirve para recuperar datos de hace más de 24 horas.
 Aplicar el cambio recrea el contenedor `db`, con unos segundos de interrupción.
 
+### Direcciones IP, países y bloqueo
+
+- País por IP (tabla local, sin consultas externas). Descargue
+  `https://download.db-ip.com/free/dbip-country-lite-AAAA-MM.csv.gz` (CC BY 4.0, atribución a DB-IP en
+  la pantalla) y ejecute `php artisan smaf:import-ip-countries <archivo>`. Repetir de vez en cuando.
+- Bloqueo automático: `SMAF_SIPLOG_AUTOBLOCK_FAILURES` (10) llamadas fallidas a un mismo destino en
+  `SMAF_SIPLOG_AUTOBLOCK_MINUTES` (60) bloquean la IP `SMAF_SIPLOG_AUTOBLOCK_HOURS` (24) horas. Nunca
+  a cuentas de clientes, IP con autorizaciones correctas ni redes de `SMAF_SIPLOG_ALLOWLIST`.
+- Los bloqueos solo se aplican si el PortaSIP ejecuta `scripts/portasip-blocklist.py` como root con
+  el token `SMAF_BLOCKLIST_TOKEN`. Pruebe antes con `--dry-run`; `--remove` quita regla y conjunto:
+
+```cron
+* * * * * python3 /root/portasip-blocklist.py --url https://smaf.rhitcr.com --token-file /root/.smaf-blocklist-token
+```
+
+El contorno del mapa (`resources/js/data/world.json`) deriva de `world-atlas` (Natural Earth).
+
 ### En SMAF
 
 1. En `.env`, defina `SMAF_SIPLOG_TOKEN` (por ejemplo, con `openssl rand -hex 32`).

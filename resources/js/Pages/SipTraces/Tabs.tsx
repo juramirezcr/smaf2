@@ -4,6 +4,7 @@ export default function Tabs() {
     const tabs = [
         { label: 'Dashboard', name: 'sip-traces.dashboard' },
         { label: 'Llamadas', name: 'sip-traces.index' },
+        { label: 'Direcciones IP', name: 'sip-traces.ips.index' },
     ];
 
     return (
