@@ -83,7 +83,6 @@ Route::middleware('auth')->group(function () {
     // Las trazas SIP traen llamadas de todos los clientes: solo administradores de plataforma.
     Route::middleware('system-admin')->prefix('sip-traces')->name('sip-traces.')->group(function () {
         Route::get('/', [SipTraceController::class, 'index'])->name('index');
-        Route::post('/', [SipTraceController::class, 'store'])->name('store')->middleware('not-read-only');
         Route::get('/{call}', [SipTraceController::class, 'show'])->name('show');
     });
     Route::get('/imports', [ImportBatchController::class, 'index'])->name('imports.index');

@@ -30,6 +30,8 @@ class SipLogParser
 
     private readonly DateTimeImmutable $reference;
 
+    private int $bytesRead = 0;
+
     public function __construct(
         private readonly string $timezone = 'UTC',
         ?DateTimeImmutable $reference = null,
@@ -60,6 +62,12 @@ class SipLogParser
         }
     }
 
+    /** Bytes sin comprimir leídos hasta ahora, para mostrar el avance. */
+    public function bytesRead(): int
+    {
+        return $this->bytesRead;
+    }
+
     /**
      * @param  resource  $handle
      * @return Generator<int, string>
@@ -67,6 +75,7 @@ class SipLogParser
     private function readLines($handle): Generator
     {
         while (($line = gzgets($handle, 65536)) !== false) {
+            $this->bytesRead += strlen($line);
             $line = rtrim($line, "\r\n");
 
             // rsyslog escapa los saltos de línea de un mensaje como #015#012.

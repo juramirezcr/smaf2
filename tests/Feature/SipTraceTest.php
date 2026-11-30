@@ -166,6 +166,31 @@ class SipTraceTest extends TestCase
             ->assertInertia(fn (AssertableInertia $page) => $page->component('SipTraces/Show')->has('messages', 4));
     }
 
+    public function test_sync_status_and_recent_minutes_filter(): void
+    {
+        $admin = $this->admin();
+
+        $this->actingAs($admin)->get('/sip-traces')
+            ->assertInertia(fn (AssertableInertia $page) => $page->where('sync.last', null)->where('sync.queued', 0)->where('sync.secondsSinceReceived', null));
+
+        $this->push($this->sample())->assertCreated();
+
+        $this->actingAs($admin)->get('/sip-traces')->assertInertia(fn (AssertableInertia $page) => $page
+            ->where('sync.last.status', 'completed')
+            ->where('sync.last.progress', 100)
+            ->where('sync.last.calls', 1)
+            ->whereType('sync.last.durationMs', 'integer')
+            ->where('sync.queued', 0));
+
+        // La llamada de la muestra empezó el 27 de noviembre a las 20:02 UTC.
+        $this->travelTo('2026-11-27 20:12:00 UTC');
+        $count = fn (string $window) => fn (AssertableInertia $page) => $page->has('calls.data', (int) $window);
+
+        $this->actingAs($admin)->get('/sip-traces?window=5')->assertInertia($count('0'));
+        $this->actingAs($admin)->get('/sip-traces?window=15')->assertInertia($count('1'));
+        $this->actingAs($admin)->get('/sip-traces?window=60')->assertInertia($count('1'));
+    }
+
     public function test_old_logs_are_pruned_with_their_calls_and_files(): void
     {
         $this->push($this->sample());

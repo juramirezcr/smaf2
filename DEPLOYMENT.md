@@ -78,8 +78,8 @@ hasta su aprobación antes de tocar la VM.
 
 ## Trazas SIP
 
-La sección **Trazas SIP** (solo administradores de plataforma) busca llamadas y dibuja su diagrama
-a partir de la señalización del PortaSIP (`/porta_var/psmsc/log/signaling-<IP>.log`). Los archivos
+La sección **Trazas SIP** (solo administradores de plataforma) muestra el estado de la recepción,
+busca llamadas y dibuja su diagrama a partir de la señalización del PortaSIP (`/porta_var/psmsc/log/signaling-<IP>.log`). Los archivos
 `.log_parser` de porta-billing-web **no** sirven: son logs de tareas internas de PortaBilling.
 
 SMAF guarda los lotes comprimidos y en la base solo indexa las llamadas; los mensajes se leen del

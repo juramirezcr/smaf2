@@ -22,9 +22,22 @@ class SipLogImporter
         $calls = [];
         $found = 0;
 
-        foreach ($parser->parseFile(Storage::path($file->storage_path)) as $message) {
+        $path = Storage::path($file->storage_path);
+        $total = $this->uncompressedSize($path);
+        $progress = 0;
+
+        foreach ($parser->parseFile($path) as $message) {
             $found++;
             $this->collect($calls, $message);
+
+            // La lectura llega al 90 %; el resto es guardar el índice.
+            if ($found % 1000 === 0 && $total > 0) {
+                $current = (int) min(90, $parser->bytesRead() * 90 / $total);
+
+                if ($current >= $progress + 5) {
+                    $file->update(['progress' => $progress = $current]);
+                }
+            }
         }
 
         if ($found === 0) {
@@ -44,6 +57,21 @@ class SipLogImporter
                 'failure_reason' => null,
             ]);
         });
+    }
+
+    /** El formato gzip guarda el tamaño original en sus últimos 4 bytes. */
+    private function uncompressedSize(string $path): int
+    {
+        $handle = fopen($path, 'rb');
+
+        if ($handle === false || fseek($handle, -4, SEEK_END) !== 0) {
+            return 0;
+        }
+
+        $size = unpack('V', (string) fread($handle, 4))[1] ?? 0;
+        fclose($handle);
+
+        return $size;
     }
 
     private function collect(array &$calls, array $message): void
