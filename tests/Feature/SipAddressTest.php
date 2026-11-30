@@ -221,6 +221,33 @@ class SipAddressTest extends TestCase
             ->assertInertia(fn (AssertableInertia $page) => $page->where('sipAutoBlocks', 1));
     }
 
+    public function test_each_client_is_told_only_about_its_own_accounts(): void
+    {
+        config(['smaf.siplog.auto_block_failures' => 1]);
+        $owner = Client::factory()->create(['telegram_chat_id' => '-100']);
+        $other = Client::factory()->create(['telegram_chat_id' => '-200']);
+        $withBot = Client::factory()->create(['telegram_chat_id' => '-300', 'use_custom_telegram_bot' => true, 'telegram_bot_token' => 'botpropio']);
+
+        foreach ([[$owner, '100', 'Customer Uno'], [$withBot, '101', 'Customer Dos']] as [$client, $account, $name]) {
+            PortaoneCustomer::query()->create(['client_id' => $client->id, 'i_customer' => 8, 'name' => $name]);
+            PortaoneAccount::query()->create(['client_id' => $client->id, 'i_account' => 2, 'i_customer' => 8, 'account_id' => $account]);
+        }
+
+        $this->telegramReady();
+        $this->artisan('smaf:auto-block-sip')->assertSuccessful();
+
+        // Administración y los dos clientes dueños de cuentas; el tercero no recibe nada.
+        Http::assertSentCount(3);
+        $sent = fn (string $chat) => collect(Http::recorded())->map(fn (array $pair) => $pair[0])->first(fn ($r) => (string) $r['chat_id'] === $chat);
+        $this->assertNull($sent((string) $other->telegram_chat_id));
+        $this->assertStringContainsString('Cuentas: 100, 101', $sent('1')['text']);
+        $this->assertStringContainsString('Customer Uno', $sent('-100')['text']);
+        $this->assertStringNotContainsString('101', $sent('-100')['text']);
+        $this->assertStringNotContainsString('Customer Dos', $sent('-100')['text']);
+        $this->assertStringNotContainsString('sip-traces', $sent('-100')['text']);
+        $this->assertStringContainsString('/botbotpropio/', $sent('-300')->url());
+    }
+
     public function test_valid_addresses_failing_on_existing_accounts_are_only_notified(): void
     {
         config(['smaf.siplog.auto_block_failures' => 1, 'smaf.siplog.notify_failures' => 1]);

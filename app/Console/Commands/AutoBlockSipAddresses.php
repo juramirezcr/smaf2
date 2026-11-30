@@ -3,8 +3,8 @@
 namespace App\Console\Commands;
 
 use App\Models\SipIpBlock;
-use App\Services\AdminAlertNotifier;
 use App\Services\Sip\SipAddressService;
+use App\Services\Sip\SipNotifier;
 use Illuminate\Console\Command;
 use Illuminate\Support\Facades\Log;
 
@@ -14,9 +14,7 @@ class AutoBlockSipAddresses extends Command
 
     protected $description = 'Bloquea las IP desconocidas que acumulan solicitudes sin autorización.';
 
-    private const MAX_PER_MESSAGE = 10;
-
-    public function handle(SipAddressService $addresses, AdminAlertNotifier $notifier): int
+    public function handle(SipAddressService $addresses, SipNotifier $notifier): int
     {
         $threshold = (int) config('smaf.siplog.auto_block_failures');
 
@@ -53,24 +51,19 @@ class AutoBlockSipAddresses extends Command
             ]);
             Log::warning('IP SIP bloqueada automáticamente', ['ip' => $ip, 'unauthorized' => $count]);
             $block = SipIpBlock::query()->where('ip', $ip)->latest('id')->first();
-            $notices[] = implode("\n", [
-                'IP: '.e($ip).' ('.e($address['country'] ?? 'sin país').')',
-                'Cliente: <b>'.e(implode(', ', $address['targeted']) ?: 'ninguno conocido').'</b>',
-                "Sin autorización: {$count} en {$minutes} min",
-                'Bloqueo: '.($block->isPermanent() ? 'permanente' : 'hasta '.$block->expires_at->timezone(config('app.timezone'))->format('d/m H:i')),
-            ]);
+            $notices[] = [
+                'ip' => $ip,
+                'country' => $address['country'],
+                'accounts' => $addresses->accountsTried($ip, $minutes),
+                'lines' => [
+                    "Sin autorización: {$count} en {$minutes} min",
+                    'Bloqueo: '.($block->isPermanent() ? 'permanente' : 'hasta '.$block->expires_at->timezone(config('app.timezone'))->format('d/m H:i')),
+                ],
+            ];
             $blocked++;
         }
 
-        if ($notices !== []) {
-            $more = count($notices) - self::MAX_PER_MESSAGE;
-            $notifier->notify(
-                "<b>IP bloqueadas en SIP por intentos sin autorización</b>\n\n"
-                .implode("\n\n", array_slice($notices, 0, self::MAX_PER_MESSAGE))
-                .($more > 0 ? "\n\n… y {$more} más." : '')
-                ."\n\n".route('sip-traces.ips.index')
-            );
-        }
+        $notifier->send('IP bloqueadas en SIP por intentos sin autorización', $notices);
 
         $this->info("IP bloqueadas automáticamente: {$blocked}.");
 
