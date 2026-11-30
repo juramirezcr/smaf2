@@ -14,8 +14,16 @@ class SipLogFile extends Model
         'checksum',
         'size_bytes',
         'status',
+        'progress',
+        'duration_ms',
+        'processed_at',
         'messages_count',
         'calls_count',
         'failure_reason',
     ];
+
+    protected function casts(): array
+    {
+        return ['processed_at' => 'datetime'];
+    }
 }

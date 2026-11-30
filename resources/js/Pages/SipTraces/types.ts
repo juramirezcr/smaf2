@@ -22,6 +22,28 @@ export interface SipMessage {
     raw: string;
 }
 
+export interface SipLogFile {
+    id: number;
+    name: string;
+    source: string;
+    status: string;
+    progress: number;
+    messages: number;
+    calls: number;
+    sizeBytes: number;
+    durationMs: number | null;
+    receivedAt: string;
+    processedAt: string | null;
+    failureReason: string | null;
+}
+
+export interface SyncStatus {
+    queued: number;
+    current: SipLogFile | null;
+    last: SipLogFile | null;
+    secondsSinceReceived: number | null;
+}
+
 export function statusClass(status: number | null): string {
     if (status === null) {
         return 'text-gray-500 dark:text-gray-400';

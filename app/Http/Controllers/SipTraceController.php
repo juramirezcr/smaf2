@@ -5,10 +5,8 @@ namespace App\Http\Controllers;
 use App\Models\SipCall;
 use App\Models\SipLogFile;
 use App\Services\Sip\SipLogParser;
-use App\Services\Sip\SipLogUploader;
 use Carbon\CarbonImmutable;
 use DateTimeImmutable;
-use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
@@ -31,60 +29,70 @@ class SipTraceController extends Controller
             'status' => ['nullable', 'in:answered,failed,pending'],
             'since' => ['nullable', 'date'],
             'until' => ['nullable', 'date'],
+            'window' => ['nullable', 'in:5,15,60'],
         ]);
 
         $timezone = $request->user()->effectiveTimezone();
         // Las fechas del filtro vienen en la hora del usuario; la base guarda UTC.
         $utc = fn (string $value) => CarbonImmutable::parse($value, $timezone)->utc()->format('Y-m-d H:i:s.v');
+        $window = (int) ($filters['window'] ?? 0);
 
-        $calls = SipCall::query()
-            ->when($filters['from'] ?? null, fn ($q, $v) => $q->where('from_user', 'like', '%'.$v.'%'))
-            ->when($filters['to'] ?? null, fn ($q, $v) => $q->where('to_user', 'like', '%'.$v.'%'))
-            ->when($filters['call_id'] ?? null, fn ($q, $v) => $q->where(fn ($q) => $q->where('call_id', 'like', '%'.$v.'%')->orWhere('conf_id', 'like', '%'.$v.'%')))
-            ->when(($filters['status'] ?? null) === 'answered', fn ($q) => $q->whereBetween('final_status', [200, 299]))
-            ->when(($filters['status'] ?? null) === 'failed', fn ($q) => $q->where('final_status', '>=', 300))
-            ->when(($filters['status'] ?? null) === 'pending', fn ($q) => $q->whereNull('final_status'))
-            ->when($filters['since'] ?? null, fn ($q, $v) => $q->where('first_at', '>=', $utc($v)))
-            ->when($filters['until'] ?? null, fn ($q, $v) => $q->where('first_at', '<=', $utc($v)))
-            ->orderByDesc('first_at')
-            ->orderByDesc('id')
-            ->paginate(50)
-            ->withQueryString()
-            ->through(fn (SipCall $call) => $this->callData($call));
-
+        // Como funciones: el refresco automático pide solo lo que necesita.
         return Inertia::render('SipTraces/Index', [
-            'calls' => $calls,
+            'calls' => fn () => SipCall::query()
+                ->when($filters['from'] ?? null, fn ($q, $v) => $q->where('from_user', 'like', '%'.$v.'%'))
+                ->when($filters['to'] ?? null, fn ($q, $v) => $q->where('to_user', 'like', '%'.$v.'%'))
+                ->when($filters['call_id'] ?? null, fn ($q, $v) => $q->where(fn ($q) => $q->where('call_id', 'like', '%'.$v.'%')->orWhere('conf_id', 'like', '%'.$v.'%')))
+                ->when(($filters['status'] ?? null) === 'answered', fn ($q) => $q->whereBetween('final_status', [200, 299]))
+                ->when(($filters['status'] ?? null) === 'failed', fn ($q) => $q->where('final_status', '>=', 300))
+                ->when(($filters['status'] ?? null) === 'pending', fn ($q) => $q->whereNull('final_status'))
+                // El atajo de "últimos N minutos" tiene prioridad sobre las fechas.
+                ->when($window, fn ($q) => $q->where('first_at', '>=', now()->utc()->subMinutes($window)->format('Y-m-d H:i:s.v')))
+                ->when(! $window && ($filters['since'] ?? null), fn ($q) => $q->where('first_at', '>=', $utc($filters['since'])))
+                ->when(! $window && ($filters['until'] ?? null), fn ($q) => $q->where('first_at', '<=', $utc($filters['until'])))
+                ->orderByDesc('first_at')
+                ->orderByDesc('id')
+                ->paginate(50)
+                ->withQueryString()
+                ->through(fn (SipCall $call) => $this->callData($call)),
             'filters' => (object) $filters,
-            'files' => SipLogFile::query()->latest()->latest('id')->limit(15)->get()->map(fn (SipLogFile $file) => [
-                'id' => $file->id,
-                'name' => $file->original_filename,
-                'source' => $file->source,
-                'status' => $file->status,
-                'messages' => $file->messages_count,
-                'calls' => $file->calls_count,
-                'failureReason' => $file->failure_reason,
-                'createdAt' => $file->created_at->toIso8601String(),
-            ]),
-            'maxUploadMb' => intdiv((int) config('smaf.siplog.max_kb'), 1024),
+            'sync' => fn () => $this->syncStatus(),
         ]);
     }
 
-    public function store(Request $request, SipLogUploader $uploader): RedirectResponse
+    /** Estado de la recepción: qué se está procesando y cuál fue el último archivo. */
+    private function syncStatus(): array
     {
-        $validated = $request->validate([
-            'files' => ['required', 'array', 'max:20'],
-            'files.*' => ['file', 'max:'.config('smaf.siplog.max_kb')],
-        ]);
+        $queued = SipLogFile::query()->whereIn('status', ['pending', 'processing']);
+        $current = (clone $queued)->orderByRaw("status = 'processing' desc")->orderBy('id')->first();
+        $last = SipLogFile::query()->whereNotNull('processed_at')->latest('processed_at')->latest('id')->first();
+        $received = SipLogFile::query()->latest('id')->first();
 
-        if (! $uploader->hasFreeSpace()) {
-            return back()->withErrors(['files' => 'No hay espacio suficiente en el servidor para más logs SIP.']);
-        }
+        return [
+            'queued' => $queued->count(),
+            'current' => $current === null ? null : $this->fileData($current),
+            'last' => $last === null ? null : $this->fileData($last),
+            // Calculado en el servidor para no depender del reloj del navegador.
+            'secondsSinceReceived' => $received === null ? null : (int) abs(now()->diffInSeconds($received->created_at)),
+        ];
+    }
 
-        foreach ($validated['files'] as $upload) {
-            $uploader->store($upload, 'manual', $request->user()->id);
-        }
-
-        return to_route('sip-traces.index');
+    private function fileData(SipLogFile $file): array
+    {
+        return [
+            'id' => $file->id,
+            'name' => $file->original_filename,
+            'source' => $file->source,
+            'status' => $file->status,
+            'progress' => (int) $file->progress,
+            'messages' => (int) $file->messages_count,
+            'calls' => (int) $file->calls_count,
+            'sizeBytes' => (int) $file->size_bytes,
+            'durationMs' => $file->duration_ms === null ? null : (int) $file->duration_ms,
+            'receivedAt' => $file->created_at->toIso8601String(),
+            'processedAt' => $file->processed_at?->toIso8601String(),
+            'failureReason' => $file->failure_reason,
+        ];
     }
 
     public function show(SipCall $call): Response

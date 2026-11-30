@@ -28,14 +28,21 @@ class ProcessSipLogFile implements ShouldQueue
             return;
         }
 
-        $file->update(['status' => 'processing']);
+        $started = hrtime(true);
+        $elapsed = fn (): int => (int) ((hrtime(true) - $started) / 1e6);
+        $file->update(['status' => 'processing', 'progress' => 0]);
 
         try {
             $importer->import($file);
-
+            $file->update(['progress' => 100, 'duration_ms' => $elapsed(), 'processed_at' => now()]);
         } catch (Throwable $exception) {
             report($exception);
-            $file->update(['status' => 'failed', 'failure_reason' => mb_substr($exception->getMessage(), 0, 1000)]);
+            $file->update([
+                'status' => 'failed',
+                'failure_reason' => mb_substr($exception->getMessage(), 0, 1000),
+                'duration_ms' => $elapsed(),
+                'processed_at' => now(),
+            ]);
         }
     }
 }
