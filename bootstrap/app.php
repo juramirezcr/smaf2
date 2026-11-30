@@ -1,5 +1,6 @@
 <?php
 
+use App\Http\Controllers\SipBlocklistController;
 use App\Http\Controllers\SipLogApiController;
 use App\Http\Middleware\EnsureIsSystemAdmin;
 use App\Http\Middleware\EnsureNotReadOnly;
@@ -19,6 +20,7 @@ return Application::configure(basePath: dirname(__DIR__))
         // Sin el grupo "web": el servidor PortaOne se autentica con token, no con sesión ni CSRF.
         then: function () {
             Route::post('/api/sip-logs', SipLogApiController::class)->middleware('throttle:120,1');
+            Route::get('/api/sip-blocklist', SipBlocklistController::class)->middleware('throttle:30,1');
         },
     )
     ->withMiddleware(function (Middleware $middleware): void {

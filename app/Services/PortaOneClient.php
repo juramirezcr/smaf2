@@ -71,6 +71,29 @@ class PortaOneClient
         return $products;
     }
 
+    /** Conexiones de vendors (VendorAdminService), con sus remote_ip. */
+    public function fetchVendorConnections(): array
+    {
+        $connections = [];
+
+        $this->withSession(function (string $baseUrl, string $sessionId) use (&$connections) {
+            $this->paginate(
+                $baseUrl,
+                'VendorAdminService',
+                'get_connection_list',
+                'connection_list',
+                [],
+                $sessionId,
+                function (array $page) use (&$connections) {
+                    $connections = [...$connections, ...$page];
+                },
+                200,
+            );
+        });
+
+        return $connections;
+    }
+
     /**
      * Fotografía actual de todas las llamadas en curso (BillingSessionAdminService).
      * A diferencia de get_xdr_list, cada registro ya trae i_account/i_customer y la

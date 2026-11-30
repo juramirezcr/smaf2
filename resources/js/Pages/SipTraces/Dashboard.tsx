@@ -2,6 +2,8 @@ import AuthenticatedLayout from '@/Layouts/AuthenticatedLayout';
 import { useTimezone } from '@/lib/datetime';
 import { Head, Link, router } from '@inertiajs/react';
 import { useEffect, useState } from 'react';
+import { countryName } from './BlockControls';
+import IncidentMap from './IncidentMap';
 import ResultBadge from './ResultBadge';
 import Tabs from './Tabs';
 
@@ -13,6 +15,11 @@ interface Point {
 
 interface Props {
     window: number;
+    incidents: {
+        blocked: number;
+        addresses: number;
+        countries: { country: string | null; addresses: number; rejected: number; blocked: number }[];
+    };
     stats: {
         bucketMinutes: number;
         series: Point[];
@@ -41,13 +48,13 @@ const percent = (part: number, total: number) => (total === 0 ? '—' : `${((par
 const CARD = 'rounded-lg bg-white p-5 shadow-sm dark:bg-gray-800';
 const MUTED = 'text-xs text-gray-500 dark:text-gray-400';
 
-export default function SipDashboard({ window: minutes, stats }: Props) {
+export default function SipDashboard({ window: minutes, stats, incidents }: Props) {
     const timeZone = useTimezone();
     const [active, setActive] = useState<number | null>(null);
     const [asTable, setAsTable] = useState(false);
 
     useEffect(() => {
-        const interval = setInterval(() => router.reload({ only: ['stats'] }), 30000);
+        const interval = setInterval(() => router.reload({ only: ['stats', 'incidents'] }), 30000);
 
         return () => clearInterval(interval);
     }, []);
@@ -219,6 +226,55 @@ export default function SipDashboard({ window: minutes, stats }: Props) {
                             </table>
                         </section>
                     </div>
+
+                    <section className={`overflow-x-auto ${CARD}`}>
+                        <div className="flex flex-wrap items-baseline gap-3">
+                            <h3 className="font-semibold">Incidencias y bloqueos por país</h3>
+                            <span className={MUTED}>
+                                {number(incidents.addresses)} IP desconocidas con rechazos · {number(incidents.blocked)} bloqueadas ahora
+                            </span>
+                            <Link href={route('sip-traces.ips.index', { window: minutes })} className="ml-auto text-xs text-indigo-600 underline dark:text-indigo-400">
+                                Ver direcciones IP
+                            </Link>
+                        </div>
+                        <div className="mt-3">
+                            <IncidentMap countries={incidents.countries} />
+                        </div>
+                        <table className="mt-3 w-full text-sm">
+                            <thead className={`text-left ${MUTED}`}>
+                                <tr>
+                                    <th className="py-1">País</th>
+                                    <th className="text-right">IP con rechazos</th>
+                                    <th className="text-right">Intentos rechazados</th>
+                                    <th className="text-right">IP bloqueadas</th>
+                                </tr>
+                            </thead>
+                            <tbody className="divide-y divide-gray-200 dark:divide-gray-700">
+                                {incidents.countries.slice(0, 12).map((row) => (
+                                    <tr key={row.country ?? 'none'}>
+                                        <td className="py-1.5">{countryName(row.country)}</td>
+                                        <td className="text-right tabular-nums">{number(row.addresses)}</td>
+                                        <td className="text-right tabular-nums">{number(row.rejected)}</td>
+                                        <td className="text-right tabular-nums">{number(row.blocked)}</td>
+                                    </tr>
+                                ))}
+                                {incidents.countries.length === 0 && (
+                                    <tr>
+                                        <td colSpan={4} className={`py-2 ${MUTED}`}>
+                                            Sin incidencias en este período.
+                                        </td>
+                                    </tr>
+                                )}
+                            </tbody>
+                        </table>
+                        <p className={`mt-3 ${MUTED}`}>
+                            País de las IP:{' '}
+                            <a href="https://db-ip.com" target="_blank" rel="noreferrer" className="underline">
+                                IP Geolocation by DB-IP
+                            </a>{' '}
+                            (CC BY 4.0).
+                        </p>
+                    </section>
 
                     <section className={`overflow-x-auto ${CARD}`}>
                         <div className="flex flex-wrap items-baseline gap-3">

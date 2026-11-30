@@ -12,6 +12,9 @@ use RuntimeException;
 /** Indexa las llamadas de un archivo; los mensajes no se copian a la base. */
 class SipLogImporter
 {
+    /** Motivos de rechazo que son un fallo de autorización. */
+    private const UNAUTHORIZED = ['invalid_account', 'wrong_passwd'];
+
     public function import(SipLogFile $file): void
     {
         $parser = new SipLogParser(
@@ -51,17 +54,37 @@ class SipLogImporter
             }
         }
 
-        if ($found === 0 && $pending === []) {
+        $lateSources = [];
+
+        foreach ($parser->sources() as $callId => $ip) {
+            if (isset($calls[$callId])) {
+                $calls[$callId]['source_ip'] = $ip;
+            } else {
+                $lateSources[$callId] = $ip;
+            }
+        }
+
+        $addresses = $this->summarizeAddresses($parser->authEvents());
+
+        if ($found === 0 && $pending === [] && $addresses === [] && $lateSources === []) {
             throw new RuntimeException('No se encontraron mensajes SIP de llamadas en el archivo. Puede que su formato no esté soportado.');
         }
 
         // Todo o nada: si el trabajo se reintenta, no se cuentan dos veces los mensajes.
-        DB::transaction(function () use ($file, $calls, $found, $pending) {
+        DB::transaction(function () use ($file, $calls, $found, $pending, $lateSources, $addresses) {
             foreach (array_chunk($calls, 500, true) as $chunk) {
                 $this->save($file, $chunk);
             }
 
             $this->saveLateAccounts($pending);
+
+            foreach ($lateSources as $callId => $ip) {
+                SipCall::query()->where('call_id', (string) $callId)->whereNull('source_ip')->update(['source_ip' => $ip]);
+            }
+
+            foreach (array_chunk($addresses, 500) as $chunk) {
+                DB::table('sip_ip_stats')->insert(array_map(fn (array $row) => [...$row, 'sip_log_file_id' => $file->id, 'seen_at' => $file->created_at->copy()->utc()->format('Y-m-d H:i:s')], $chunk));
+            }
 
             $file->update([
                 'status' => 'completed',
@@ -70,6 +93,53 @@ class SipLogImporter
                 'failure_reason' => null,
             ]);
         });
+    }
+
+    /**
+     * IP externa a la que PortaSIP pidió autenticarse. Es normal en la primera
+     * solicitud; solo importa si después nunca llega a validarse.
+     */
+    private function challengedAddress(array $message): ?string
+    {
+        if ($message['method'] !== 'INVITE' || ! in_array($message['status_code'], [401, 407], true)) {
+            return null;
+        }
+
+        $ip = explode(':', $message['destination'])[0];
+
+        return filter_var($ip, FILTER_VALIDATE_IP, FILTER_FLAG_IPV4) && ! SipNetworks::isOwn($ip) ? $ip : null;
+    }
+
+    /** Resume por IP las autorizaciones de este lote. */
+    private function summarizeAddresses(array $events): array
+    {
+        $rows = [];
+
+        foreach ($events as $event) {
+            $row = $rows[$event['ip']] ?? [
+                'ip' => $event['ip'], 'register_ok' => 0, 'register_failed' => 0,
+                'call_ok' => 0, 'call_failed' => 0, 'invalid_account' => 0, 'unauthorized' => 0, 'accounts' => [], 'ok_accounts' => [],
+            ];
+            $ok = $event['result'] === 'ok';
+            $row[$event['kind'].($ok ? '_ok' : '_failed')]++;
+
+            if ($ok && $event['account'] !== '' && count($row['ok_accounts']) < 10) {
+                $row['ok_accounts'][$event['account']] = true;
+            }
+
+            if (! $ok) {
+                $row['invalid_account'] += $event['result'] === 'invalid_account' ? 1 : 0;
+                $row['unauthorized'] += in_array($event['result'], self::UNAUTHORIZED, true) ? 1 : 0;
+
+                if ($event['account'] !== '' && count($row['accounts']) < 10) {
+                    $row['accounts'][$event['account']] = true;
+                }
+            }
+
+            $rows[$event['ip']] = $row;
+        }
+
+        return array_values(array_map(fn (array $row) => [...$row, 'accounts' => mb_substr(implode(',', array_keys($row['accounts'])), 0, 500), 'ok_accounts' => mb_substr(implode(',', array_keys($row['ok_accounts'])), 0, 500)], $rows));
     }
 
     private function saveLateAccounts(array $accounts): void
@@ -122,6 +192,8 @@ class SipLogImporter
             'account' => null,
             'i_customer' => null,
             'account_rank' => 0,
+            'source_ip' => null,
+            'challenged_ip' => $this->challengedAddress($message),
         ];
 
         $calls[$callId] = isset($calls[$callId]) ? $this->merge($calls[$callId], $new) : $new;
@@ -139,6 +211,8 @@ class SipLogImporter
         $takeAccount = $new['account_rank'] > $old['account_rank'];
 
         return [
+            'source_ip' => $old['source_ip'] ?? $new['source_ip'],
+            'challenged_ip' => $old['challenged_ip'] ?? $new['challenged_ip'],
             'account' => $takeAccount ? $new['account'] : $old['account'],
             'i_customer' => $takeAccount ? $new['i_customer'] : $old['i_customer'],
             'account_rank' => max($old['account_rank'], $new['account_rank']),
@@ -173,6 +247,8 @@ class SipLogImporter
                 'account' => $existing->account,
                 'i_customer' => $existing->i_customer,
                 'account_rank' => (int) $existing->account_rank,
+                'source_ip' => $existing->source_ip,
+                'challenged_ip' => $existing->challenged_ip,
             ], $calls[$existing->call_id]);
         }
 
@@ -184,7 +260,7 @@ class SipLogImporter
         }
 
         SipCall::query()->upsert($rows, ['call_id'], [
-            'conf_id', 'from_user', 'to_user', 'first_at', 'last_at', 'final_at', 'final_status', 'has_invite', 'message_count', 'account', 'i_customer', 'account_rank', 'updated_at',
+            'conf_id', 'from_user', 'to_user', 'first_at', 'last_at', 'final_at', 'final_status', 'has_invite', 'message_count', 'account', 'i_customer', 'account_rank', 'source_ip', 'challenged_ip', 'updated_at',
         ]);
 
         DB::table('sip_call_files')->insertOrIgnore(
