@@ -20,21 +20,14 @@ El script crea `smaf2` con 4 vCPU, 4 GB de RAM, 20 GB de disco y la red `default
 
 El instalador crea las contraseñas de MySQL y la clave de Laravel en `.env`; nunca copie las credenciales de la aplicación anterior.
 
-## Publicación en `/smaf2/`
+## Publicación por HTTPS
 
-Mantenga `APP_URL=https://rhitcr.com/smaf2` en `.env` y publique el puerto local `8082` mediante el Nginx del servidor que termina TLS:
+TLS termina en el Nginx del host de virtualización, en el sitio `smaf.rhitcr.com`
+(`/etc/nginx/sites-available/smaf.rhitcr.com`), con certificado de Let's Encrypt renovado por
+Certbot. El sitio envía a la VM (puerto `8082`) con `X-Forwarded-Proto` y permite
+`client_max_body_size 210m`. En `.env` use `APP_URL=https://smaf.rhitcr.com`.
 
-```nginx
-location /smaf2/ {
-    proxy_pass http://127.0.0.1:8082/;
-    proxy_set_header Host $host;
-    proxy_set_header X-Real-IP $remote_addr;
-    proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
-    proxy_set_header X-Forwarded-Proto https;
-}
-```
-
-Después de modificar `.env`, ejecute `docker compose exec app php artisan config:clear` y reinicie con `docker compose up -d`.
+Después de modificar `.env`, ejecute `docker compose up -d` para recrear los contenedores.
 
 ## Operación
 
@@ -98,7 +91,7 @@ Aplicar el cambio recrea el contenedor `db`, con unos segundos de interrupción.
 
 1. En `.env`, defina `SMAF_SIPLOG_TOKEN` (por ejemplo, con `openssl rand -hex 32`).
 2. Despliegue y compruebe que el servicio `queue-siplogs` está arriba.
-3. El Nginx externo que termina TLS debe permitir `client_max_body_size 210m;` en `location /smaf2/`.
+3. El Nginx que termina TLS debe permitir `client_max_body_size 210m;`.
 
 ### En el PortaSIP
 
@@ -113,7 +106,7 @@ python3 portasip-siplog-shipper.py --stats 20
 Para el envío, guarde el token en `~/.smaf-token` (permisos `600`) y añada al crontab del usuario:
 
 ```cron
-* * * * * nice -n 19 python3 $HOME/portasip-siplog-shipper.py --url https://rhitcr.com/smaf2 --token-file $HOME/.smaf-token
+* * * * * nice -n 19 python3 $HOME/portasip-siplog-shipper.py --url https://smaf.rhitcr.com --token-file $HOME/.smaf-token
 ```
 
 ## Migración limitada de prefijos
