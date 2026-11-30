@@ -110,3 +110,8 @@ Schedule::command('smaf:sync-sip-vendor-ips')
     ->hourly()
     ->name('sync-sip-vendor-ips')
     ->withoutOverlapping();
+
+Schedule::command('smaf:notify-sip-account-problems')
+    ->everyFiveMinutes()
+    ->name('notify-sip-account-problems')
+    ->withoutOverlapping();

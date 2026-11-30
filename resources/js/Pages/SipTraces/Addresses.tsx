@@ -75,7 +75,7 @@ export default function SipAddresses({ window: minutes, search, addresses, block
                     {autoBlock.failures > 0 && (
                         <p className="text-sm text-gray-500 dark:text-gray-400">
                             Bloqueo automático: {autoBlock.failures} solicitudes sin autorización en {autoBlock.minutes} min bloquean la IP por {autoBlock.hours} h ({autoBlock.repeatHours / 24} días si
-                            reincide y permanente a la tercera), solo si no es de un cliente, un vendor ni tiene autorizaciones correctas. Las IP válidas con tráfico anómalo se bloquean a mano.
+                            reincide y permanente a la tercera), solo si no es de un cliente, un vendor, no tiene autorizaciones correctas ni intenta cuentas que existen. Las IP válidas con tráfico anómalo se bloquean a mano.
                         </p>
                     )}
                     {errors.ip && <p className="text-sm text-red-600 dark:text-red-400">{errors.ip}</p>}
