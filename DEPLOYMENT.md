@@ -101,13 +101,16 @@ Aplicar el cambio recrea el contenedor `db`, con unos segundos de interrupción.
   permanente. Los bloqueos deshechos a mano no cuentan.
 - Las IP de las conexiones de vendors de PortaOne (`smaf:sync-sip-vendor-ips`, cada hora) nunca se
   bloquean.
+- Tampoco se bloquean solas las IP que intentan cuentas que existen en PortaOne (posible clave mal
+  configurada); se avisa por Telegram al chat de administración (`SMAF_SIPLOG_NOTIFY_FAILURES`, como
+  mucho un aviso por IP cada 6 horas) y se deciden a mano.
 - A mano se puede bloquear cualquier IP ajena con rechazos, incluida la de un cliente (posible
   intrusión); la pantalla pide confirmarlo.
 - Los bloqueos solo se aplican si el PortaSIP ejecuta `scripts/portasip-blocklist.py` como root con
-  el token `SMAF_BLOCKLIST_TOKEN`. Pruebe antes con `--dry-run`; `--remove` quita regla y conjunto:
+  el token `SMAF_BLOCKLIST_TOKEN`. Pruebe antes con `--dry-run`; `--remove` quita regla y conjunto. Usa `ipset` e `iptables` (no `firewalld`):
 
 ```cron
-* * * * * python3 /root/portasip-blocklist.py --url https://smaf.rhitcr.com --token-file /root/.smaf-blocklist-token
+* * * * * PYTHONIOENCODING=utf-8 python3 /root/portasip-blocklist.py --url https://smaf.rhitcr.com --token-file /root/.smaf-blocklist-token
 ```
 
 El contorno del mapa (`resources/js/data/world.json`) deriva de `world-atlas` (Natural Earth).

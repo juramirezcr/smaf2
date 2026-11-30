@@ -3,6 +3,7 @@
 namespace Tests\Feature;
 
 use App\Models\Client;
+use App\Models\NotificationSetting;
 use App\Models\PortaoneAccount;
 use App\Models\PortaoneCustomer;
 use App\Models\SipIpBlock;
@@ -12,6 +13,7 @@ use App\Services\PortaOneClient;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Storage;
 use Inertia\Testing\AssertableInertia;
 use Tests\TestCase;
@@ -185,6 +187,31 @@ class SipAddressTest extends TestCase
             ->where('incidents.addresses', 1)
             ->where('incidents.countries.0.country', 'NL')
             ->where('incidents.countries.0.rejected', 2));
+    }
+
+    public function test_addresses_trying_existing_accounts_are_left_for_a_person_and_notified(): void
+    {
+        config(['smaf.siplog.auto_block_failures' => 1, 'smaf.siplog.notify_failures' => 1]);
+        $client = Client::factory()->create();
+        PortaoneCustomer::query()->create(['client_id' => $client->id, 'i_customer' => 8, 'name' => 'Cliente <Demo>']);
+        PortaoneAccount::query()->create(['client_id' => $client->id, 'i_account' => 2, 'i_customer' => 8, 'account_id' => '101']);
+        NotificationSetting::current()->update(['telegram_bot_token' => 'bot', 'admin_telegram_chat_id' => '1']);
+        Http::fake(['api.telegram.org/*' => Http::response(['ok' => true])]);
+
+        $this->artisan('smaf:auto-block-sip')->assertSuccessful();
+        $this->artisan('smaf:notify-sip-account-problems')->assertSuccessful();
+        $this->artisan('smaf:notify-sip-account-problems')->assertSuccessful();
+
+        $this->assertSame(0, SipIpBlock::where('ip', self::ATTACKER)->count());
+        $row = $this->addresses()[self::ATTACKER];
+        $this->assertSame(['Cliente <Demo>'], $row['targeted']);
+        $this->assertTrue($row['canBlock']);
+
+        // Un solo aviso, con el nombre escapado para el HTML de Telegram.
+        Http::assertSentCount(1);
+        Http::assertSent(fn ($request) => str_contains($request['text'], 'Cliente &lt;Demo&gt;')
+            && str_contains($request['text'], 'Cuentas: 101')
+            && str_contains($request['text'], self::ATTACKER));
     }
 
     public function test_repeat_offenders_get_a_week_and_then_a_permanent_block(): void

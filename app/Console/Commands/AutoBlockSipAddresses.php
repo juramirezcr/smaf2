@@ -32,7 +32,10 @@ class AutoBlockSipAddresses extends Command
             }
 
             // Solo las desconocidas: ni cuentas de clientes, ni IP con alguna autorización, ni propias.
-            if ($addresses->find($ip)['kind'] !== 'unknown') {
+            $address = $addresses->find($ip);
+
+            // Si intenta cuentas que existen, puede ser un cliente con la clave mal: se decide a mano.
+            if ($address['kind'] !== 'unknown' || $address['targeted'] !== []) {
                 continue;
             }
 

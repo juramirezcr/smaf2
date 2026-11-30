@@ -81,10 +81,11 @@ class SipIpOwners
 
             // Cuentas reales contra las que se intentó sin éxito: posible intrusión.
             foreach (array_keys($tried[$ip] ?? []) as $account) {
-                $name = $nameOf((string) $account, null);
+                $account = (string) $account;
 
-                if ($name !== null) {
-                    $owners['targeted'][] = $name;
+                // Si la cuenta existe, se anota aunque no se conozca el nombre del customer.
+                if ($accounts->has($account)) {
+                    $owners['targeted'][] = $nameOf($account, null) ?? $account;
                 }
             }
 
