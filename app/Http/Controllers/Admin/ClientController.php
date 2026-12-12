@@ -6,7 +6,6 @@ use App\Http\Controllers\Controller;
 use App\Jobs\SyncPortaOneCalls;
 use App\Jobs\SyncPortaOneData;
 use App\Models\Client;
-use App\Models\PortaoneAccount;
 use App\Models\ProcessRun;
 use App\Models\User;
 use App\Services\PortaOneClient;
@@ -229,13 +228,7 @@ class ClientController extends Controller
     {
         SyncPortaOneData::dispatch($client->id);
 
-        PortaoneAccount::query()
-            ->where('client_id', $client->id)
-            ->active()
-            ->pluck('i_account')
-            ->filter()
-            ->chunk(150)
-            ->each(fn ($chunk) => SyncPortaOneCalls::dispatch($client->id, $chunk->values()->all()));
+        SyncPortaOneCalls::dispatchCatchUp($client);
 
         return back();
     }

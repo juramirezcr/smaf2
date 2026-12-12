@@ -4,7 +4,6 @@ use App\Jobs\PollPortaOneActiveSessions;
 use App\Jobs\SyncPortaOneCalls;
 use App\Jobs\SyncPortaOneData;
 use App\Models\Client;
-use App\Models\PortaoneAccount;
 use App\Models\PortaoneActiveSession;
 use Illuminate\Foundation\Inspiring;
 use Illuminate\Support\Facades\Artisan;
@@ -64,22 +63,18 @@ Schedule::call(function () {
     // Respaldo: una llamada que dura menos de 1 minuto puede arrancar y
     // colgar entre dos sondeos de PollPortaOneActiveSessions sin llegar a
     // verse nunca como "activa", y por tanto nunca dispara el sync de arriba.
-    // Una vez al día se barre el catálogo completo de cuentas (con la lógica
-    // vieja de xdr_synced_until) para atrapar cualquier llamada que se haya
+    // Una vez al día se barre el catálogo completo de cuentas (desde
+    // xdr_synced_until) para atrapar cualquier llamada que se haya
     // escapado por ese hueco.
     Client::query()
         ->whereNotNull('portaone_username')
         ->whereNotNull('portaone_token')
-        ->each(function (Client $client) {
-            PortaoneAccount::query()
-                ->where('client_id', $client->id)
-                ->active()
-                ->pluck('i_account')
-                ->filter()
-                ->chunk(150)
-                ->each(fn ($chunk) => SyncPortaOneCalls::dispatch($client->id, $chunk->values()->all()));
-        });
+        ->each(fn (Client $client) => SyncPortaOneCalls::dispatchCatchUp($client));
 })->dailyAt('03:00')->name('portaone-xdr-full-catchup')->withoutOverlapping();
+
+Schedule::command('queue:prune-batches --hours=168 --unfinished=168')
+    ->dailyAt('04:30')
+    ->name('prune-job-batches');
 
 Schedule::command('smaf:evaluate-monitoring-rules')
     ->everyFiveMinutes()
