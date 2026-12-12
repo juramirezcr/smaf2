@@ -141,7 +141,7 @@ class PortaOneClient
                 $sessionId,
                 $onPage,
                 onTotal: $onTotal,
-            ),
+            )['count'],
         );
     }
 
@@ -161,7 +161,7 @@ class PortaOneClient
                 $sessionId,
                 $onPage,
                 onTotal: $onTotal,
-            ),
+            )['count'],
         );
     }
 
@@ -173,24 +173,39 @@ class PortaOneClient
      * exige en tiempo de ejecución ("Mandatory field missed: i_account"),
      * así que hay que consultarlo cuenta por cuenta. Una sola sesión se
      * reutiliza para todas las cuentas del lote.
+     *
+     * $offset salta registros ya procesados de la primera cuenta. Si
+     * $shouldStop() devuelve true se corta entre páginas o cuentas y se
+     * devuelve lo que falta; null significa que terminó todo.
+     *
+     * @return array{accounts: array<int, int>, offset: int}|null
      */
-    public function syncXdrsForAccounts(array $iAccounts, ?\DateTimeInterface $fromDate, callable $onPage, ?callable $onTotal = null): int
-    {
-        return $this->withSession(function (string $baseUrl, string $sessionId) use ($iAccounts, $fromDate, $onPage, $onTotal) {
-            $total = 0;
+    public function syncXdrsForAccounts(
+        array $iAccounts,
+        \DateTimeInterface $fromDate,
+        callable $onPage,
+        ?callable $onTotal = null,
+        ?\DateTimeInterface $toDate = null,
+        int $offset = 0,
+        ?callable $shouldStop = null,
+    ): ?array {
+        $toDate ??= now();
 
-            foreach ($iAccounts as $iAccount) {
+        return $this->withSession(function (string $baseUrl, string $sessionId) use ($iAccounts, $fromDate, $onPage, $onTotal, $toDate, $offset, $shouldStop) {
+            foreach (array_values($iAccounts) as $index => $iAccount) {
+                if ($index > 0 && $shouldStop !== null && $shouldStop()) {
+                    return ['accounts' => array_slice(array_values($iAccounts), $index), 'offset' => 0];
+                }
+
+                $skip = $index === 0 ? $offset : 0;
                 $extraParams = [
                     'i_account' => (int) $iAccount,
                     // PortaOne exige to_date en tiempo de ejecución aunque el WSDL lo marque opcional.
-                    'to_date' => now()->format('Y-m-d\TH:i:s'),
+                    'to_date' => $toDate->format('Y-m-d\TH:i:s'),
+                    'from_date' => $fromDate->format('Y-m-d\TH:i:s'),
                 ];
 
-                if ($fromDate !== null) {
-                    $extraParams['from_date'] = $fromDate->format('Y-m-d\TH:i:s');
-                }
-
-                $total += $this->paginate(
+                $resumeAt = $this->paginate(
                     $baseUrl,
                     'AccountAdminService',
                     'get_xdr_list',
@@ -198,11 +213,17 @@ class PortaOneClient
                     $extraParams,
                     $sessionId,
                     $onPage,
-                    onTotal: $onTotal,
-                );
+                    onTotal: $onTotal === null ? null : fn (int $total) => $onTotal(max(0, $total - $skip)),
+                    offset: $skip,
+                    shouldStop: $shouldStop,
+                )['resumeAt'];
+
+                if ($resumeAt !== null) {
+                    return ['accounts' => array_slice(array_values($iAccounts), $index), 'offset' => $resumeAt];
+                }
             }
 
-            return $total;
+            return null;
         });
     }
 
@@ -233,8 +254,9 @@ class PortaOneClient
         callable $onPage,
         int $pageSize = self::PAGE_SIZE,
         ?callable $onTotal = null,
-    ): int {
-        $offset = 0;
+        int $offset = 0,
+        ?callable $shouldStop = null,
+    ): array {
         $total = 0;
         $totalReported = false;
 
@@ -255,9 +277,14 @@ class PortaOneClient
             }
 
             $offset += $pageSize;
-        } while (count($page) >= $pageSize);
+            $hasMore = count($page) >= $pageSize;
 
-        return $total;
+            if ($hasMore && $shouldStop !== null && $shouldStop()) {
+                return ['count' => $total, 'resumeAt' => $offset];
+            }
+        } while ($hasMore);
+
+        return ['count' => $total, 'resumeAt' => null];
     }
 
     /**
@@ -389,7 +416,7 @@ class PortaOneClient
         return $this->soapClients[$key] = $client;
     }
 
-    private function call(string $baseUrl, string $service, string $method, array $params, ?string $sessionId = null): object
+    protected function call(string $baseUrl, string $service, string $method, array $params, ?string $sessionId = null): object
     {
         try {
             $client = $this->soapClient($baseUrl, $service);
